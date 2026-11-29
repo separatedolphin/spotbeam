@@ -2,7 +2,6 @@
 .github
 target
 ui/node_modules
-site
 artifacts
 dist
 stage
