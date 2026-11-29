@@ -1,0 +1,11 @@
+{
+  "spotbeam-auto-attach": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./scripts/spotbeam-launcher.sh hook",
+        "timeout": 10
+      }
+    ]
+  }
+}

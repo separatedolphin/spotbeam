@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "spotbeam",
+  "displayName": "Spotbeam",
+  "version": "0.2.0",
+  "description": "Spotlight any spot on your screen and beam it into Antigravity — native Rust MCP App side panel, chat-box context chip, /capture & /point commands, and hotkeys.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "separatedolphin",
+    "url": "https://github.com/separatedolphin"
+  },
+  "homepage": "https://github.com/separatedolphin/spotbeam",
+  "repository": "https://github.com/separatedolphin/spotbeam",
+  "license": "MIT",
+  "keywords": [
+    "screenshot",
+    "screen-capture",
+    "wayland",
+    "mcp-app",
+    "hotkeys",
+    "visual-context"
+  ],
+  "suggestedPrompts": [
+    "Open the Spotbeam live context panel",
+    "Look at my screen and explain what is happening",
+    "Let me point to an area on my screen to ask about it"
+  ]
+}

@@ -106,6 +106,11 @@ Optional installer flags (pass via `sh -s -- ...`):
   cargo install --path . --locked
   spotbeam install-plugin --sync-hotkeys
   ```
+- **Install directly via Antigravity CLI (`agy`)** (using the portable Marketplace bundle in [`plugin/`](plugin/)):
+  ```bash
+  git clone https://github.com/separatedolphin/spotbeam.git
+  agy plugin install ./spotbeam/plugin
+  ```
 - **GitHub Package (OCI / GHCR)**:
   ```bash
   docker pull ghcr.io/separatedolphin/spotbeam:latest

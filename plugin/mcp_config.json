@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mcp": {
+      "command": "sh",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/spotbeam-launcher.sh",
+        "mcp"
+      ]
+    }
+  }
+}

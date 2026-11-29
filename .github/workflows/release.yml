@@ -133,8 +133,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
           mkdir -p release-assets
           find artifacts -maxdepth 2 -type f \( -name '*.tar.gz' -o -name '*.deb' \) -exec cp {} release-assets/ \;
+          tar -C plugin -czf "release-assets/spotbeam-antigravity-plugin-${TAG}.tar.gz" .
           cp install.sh release-assets/install.sh
           (
             cd release-assets

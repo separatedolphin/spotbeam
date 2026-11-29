@@ -25,7 +25,7 @@ const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 pub const PANEL_UI_URI: &str = "ui://spotbeam/context-panel.html";
 pub const PANEL_UI_MIME_TYPE: &str = "text/html;profile=mcp-app";
-const PANEL_HTML: &str = include_str!("../plugin/ui/context-panel.html");
+const PANEL_HTML: &str = include_str!("../ui/dist/context-panel.html");
 
 fn load_panel_html() -> String {
     if let Ok(path) = env::var("SPOTBEAM_APP_HTML") {

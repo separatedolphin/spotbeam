@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const outHtmlPath = path.resolve(__dirname, '../plugin/ui/context-panel.html');
+const outHtmlPath = path.resolve(__dirname, 'dist/context-panel.html');
 
 const css = fs.readFileSync(path.join(__dirname, 'src/styles.css'), 'utf8');
 const template = fs.readFileSync(path.join(__dirname, 'src/template.html'), 'utf8');

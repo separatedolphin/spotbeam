@@ -33,5 +33,12 @@ jobs:
       - name: Run tests
         run: cargo test --locked
 
+      - name: Validate installer & Marketplace plugin bundle
+        run: |
+          sh -n install.sh
+          sh -n plugin/scripts/spotbeam-launcher.sh
+          test -x plugin/scripts/spotbeam-launcher.sh
+          jq empty plugin/plugin.json plugin/mcp_config.json plugin/hooks.json
+
       - name: Build release binary
         run: cargo build --release --locked

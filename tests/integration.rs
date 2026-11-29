@@ -557,6 +557,18 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         serde_json::from_str(&fs::read_to_string(plugin_td.path().join("plugin.json")).unwrap())
             .unwrap();
     assert_eq!(pjson["name"], "spotbeam");
+    assert_eq!(pjson["version"], env!("CARGO_PKG_VERSION"));
+
+    // Verify portable Marketplace bundle under plugin/ stays in sync with Cargo.toml version
+    let repo_plugin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugin");
+    let repo_pjson: Value =
+        serde_json::from_str(&fs::read_to_string(repo_plugin_dir.join("plugin.json")).unwrap())
+            .unwrap();
+    assert_eq!(repo_pjson["name"], "spotbeam");
+    assert_eq!(repo_pjson["version"], env!("CARGO_PKG_VERSION"));
+    let launcher =
+        fs::read_to_string(repo_plugin_dir.join("scripts/spotbeam-launcher.sh")).unwrap();
+    assert!(launcher.contains(&format!("PLUGIN_VERSION=\"{}\"", env!("CARGO_PKG_VERSION"))));
 
     assert_eq!(clear_captures(true).unwrap(), 2);
 }
