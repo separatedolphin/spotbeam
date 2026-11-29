@@ -213,6 +213,7 @@ spotbeam hook
 - [ ] macOS (`ScreenCaptureKit`) and Windows (`Windows.Graphics.Capture`) backends
 - [ ] Multi-point / freehand callout annotations in the overlay
 - [ ] Manage recent captures (delete individual captures or clear capture history) directly from the Spotbeam plugin UI
+- [ ] Getting Started guide showing how to use Spotbeam in Antigravity with step-by-step UI screenshots
 
 ## Contributing
 
