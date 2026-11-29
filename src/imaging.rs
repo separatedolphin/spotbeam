@@ -428,5 +428,8 @@ pub fn encode_thumbnail_data_url(path: &Path, max_dimension: u32) -> Result<Stri
     let mut jpg_bytes = Vec::new();
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg_bytes, 82);
     enc.encode_image(&rgb)?;
-    Ok(format!("data:image/jpeg;base64,{}", BASE64.encode(&jpg_bytes)))
+    Ok(format!(
+        "data:image/jpeg;base64,{}",
+        BASE64.encode(&jpg_bytes)
+    ))
 }

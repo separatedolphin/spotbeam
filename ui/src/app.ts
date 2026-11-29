@@ -52,7 +52,7 @@ interface ContextStatePayload {
 const POLL_INTERVAL_MS = 1200;
 const ERROR_BACKOFF_MS = 3500;
 
-const app = new App({ name: 'Spotbeam', version: '0.1.0' }, {});
+const app = new App({ name: 'Spotbeam', version: '0.2.0' }, {});
 
 let currentState: ContextStatePayload | null = null;
 let currentRevision = '';

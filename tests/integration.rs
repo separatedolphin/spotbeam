@@ -406,7 +406,10 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(panel_resp["result"]["structuredContent"]["pending_count"], 0);
+    assert_eq!(
+        panel_resp["result"]["structuredContent"]["pending_count"],
+        0
+    );
     assert_eq!(
         panel_resp["result"]["structuredContent"]["recent"]
             .as_array()

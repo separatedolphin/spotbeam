@@ -381,7 +381,10 @@ fn format_app_capture_item(
     );
     obj.insert("note".into(), json!(rec.note));
     obj.insert("pending".into(), json!(is_pending));
-    obj.insert("has_context_image".into(), json!(rec.context_image_path.is_some()));
+    obj.insert(
+        "has_context_image".into(),
+        json!(rec.context_image_path.is_some()),
+    );
     obj.insert(
         "resource_uri".into(),
         json!(format!("spotbeam://captures/{}", rec.id)),
@@ -798,8 +801,7 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                 }
             }
 
-            let (summary, structured) =
-                build_context_state_response(&cfg, include_thumbs, limit)?;
+            let (summary, structured) = build_context_state_response(&cfg, include_thumbs, limit)?;
             Ok(json!({
                 "content": [{ "type": "text", "text": summary }],
                 "structuredContent": structured,
@@ -822,10 +824,7 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i32, String)> {
             }))
         }
         "app_trigger_capture" => {
-            let mode = args
-                .get("mode")
-                .and_then(Value::as_str)
-                .unwrap_or("quick");
+            let mode = args.get("mode").and_then(Value::as_str).unwrap_or("quick");
             let res = if mode == "point" {
                 run_point_workflow(
                     &cfg,
@@ -873,8 +872,7 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                     "isError": true
                 }));
             }
-            let ok = requeue_capture(cap_id)
-                .map_err(|e| (-32603, format!("Store error: {e}")))?;
+            let ok = requeue_capture(cap_id).map_err(|e| (-32603, format!("Store error: {e}")))?;
             if !ok {
                 return Ok(json!({
                     "content": [{ "type": "text", "text": format!("Capture '{cap_id}' was not found on disk.") }],

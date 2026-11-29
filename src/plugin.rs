@@ -88,14 +88,27 @@ pub fn install_antigravity_plugin(plugin_dir: &Path, binary_path: &Path) -> Resu
         .context("Spotbeam binary path is not valid UTF-8")?;
 
     let plugin_json = json!({
+        "$schema": "https://antigravity.google/schemas/v1/plugin.json",
         "name": "spotbeam",
         "displayName": "Spotbeam",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": "Spotlight any spot on your screen and beam it straight into Antigravity — native Rust MCP server, live chat-box context indicator side panel, /capture & /point slash commands, configurable hotkey point-and-area picker, and automatic context hook.",
+        "description": "Spotlight any spot on your screen and beam it into Antigravity — native Rust MCP App side panel, chat-box context chip, /capture & /point commands, and hotkeys.",
         "logo": "assets/logo.svg",
-        "author": "separatedolphin",
+        "author": {
+            "name": "separatedolphin",
+            "url": "https://github.com/separatedolphin"
+        },
         "homepage": "https://github.com/separatedolphin/spotbeam",
         "repository": "https://github.com/separatedolphin/spotbeam",
+        "license": "MIT",
+        "keywords": [
+            "screenshot",
+            "screen-capture",
+            "wayland",
+            "mcp-app",
+            "hotkeys",
+            "visual-context"
+        ],
         "suggestedPrompts": [
             "Open the Spotbeam live context panel",
             "Look at my screen and explain what is happening",

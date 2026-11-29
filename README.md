@@ -78,19 +78,40 @@ Spotbeam compiles to a **single ~7 MB standalone binary** with zero Python, Node
 - **Linux** (tested on Ubuntu GNOME 46 Wayland; supports any XDG Desktop Portal environment, plus wlroots/X11 fallbacks)
 - **Rust toolchain** (`1.80+`, install via [rustup.rs](https://rustup.rs))
 
-### Quick Install
+### Quick Install (Single Command)
+
+Install the prebuilt Linux release binary (`x86_64` or `aarch64`), verify its SHA-256 checksum, register the Antigravity plugin bundle (`~/.gemini/config/plugins/spotbeam`), and sync your desktop hotkeys in one command:
 
 ```bash
-git clone https://github.com/separatedolphin/spotbeam.git
-cd spotbeam
-cargo install --path . --locked
-
-# Install the Antigravity plugin bundle (~/.gemini/config/plugins/spotbeam)
-# and sync your configurable desktop hotkeys in one step:
-spotbeam install-plugin --sync-hotkeys
+curl -fsSL https://raw.githubusercontent.com/separatedolphin/spotbeam/main/install.sh | sh
 ```
 
-That's it! Antigravity automatically discovers the **Spotbeam** plugin (including its MCP server `spotbeam_mcp`, `PreInvocation` hook, rules, and icon) — no restart required.
+Optional installer flags (pass via `sh -s -- ...`):
+- `--no-hotkeys` — skip syncing GNOME desktop shortcuts
+- `--install-dir /custom/bin` — install binary to a custom directory (default `~/.local/bin`)
+- `--version v0.2.0` — pin a specific release tag
+- `--from-source` — build from source with `cargo`
+
+### Other Install Methods
+
+- **Debian / Ubuntu (`.deb`)**: Download `spotbeam_*_amd64.deb` or `spotbeam_*_arm64.deb` from [GitHub Releases](https://github.com/separatedolphin/spotbeam/releases), then run:
+  ```bash
+  sudo dpkg -i spotbeam_*.deb
+  spotbeam install-plugin --sync-hotkeys
+  ```
+- **Build from source** (requires Rust `1.80+`):
+  ```bash
+  git clone https://github.com/separatedolphin/spotbeam.git
+  cd spotbeam
+  cargo install --path . --locked
+  spotbeam install-plugin --sync-hotkeys
+  ```
+- **GitHub Package (OCI / GHCR)**:
+  ```bash
+  docker pull ghcr.io/separatedolphin/spotbeam:latest
+  ```
+
+That's it! Antigravity automatically discovers the **Spotbeam** plugin (including its MCP server `spotbeam_mcp`, live side-panel MCP App, `/capture` & `/point` slash commands, `PreInvocation` hook, rules, and icon) — no restart required.
 
 Verify everything is ready:
 

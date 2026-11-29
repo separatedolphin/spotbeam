@@ -356,7 +356,12 @@ fn compute_revision(state: &StoreState, now: f64, ttl_seconds: u64) -> String {
         .map(|c| c.id.as_str())
         .collect();
     pending_ids.reverse();
-    format!("r{}:n{}:p[{}]", state.revision, state.captures.len(), pending_ids.join(","))
+    format!(
+        "r{}:n{}:p[{}]",
+        state.revision,
+        state.captures.len(),
+        pending_ids.join(",")
+    )
 }
 
 /// Compute the current context revision fingerprint without decoding any images.

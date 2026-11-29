@@ -1,0 +1,234 @@
+name: Release & Publish Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.0)'
+        required: true
+        default: 'v0.2.0'
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-linux:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            deb_arch: amd64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            deb_arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve tag & version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package tarball and .deb
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          TARGET="${{ matrix.target }}"
+          DEB_ARCH="${{ matrix.deb_arch }}"
+
+          mkdir -p dist/bin/"${DEB_ARCH}"
+          cp target/release/spotbeam dist/bin/"${DEB_ARCH}"/spotbeam
+          chmod 0755 dist/bin/"${DEB_ARCH}"/spotbeam
+
+          # 1. Portable tar.gz archive
+          STAGE="stage/spotbeam-${TAG}-${TARGET}"
+          mkdir -p "${STAGE}"
+          cp target/release/spotbeam README.md LICENSE "${STAGE}/"
+          tar -C stage -czf "dist/spotbeam-${TAG}-${TARGET}.tar.gz" "spotbeam-${TAG}-${TARGET}"
+
+          # 2. Native Debian/Ubuntu .deb package
+          DEB_ROOT="deb-root"
+          mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/bin" "${DEB_ROOT}/usr/share/doc/spotbeam"
+          cp target/release/spotbeam "${DEB_ROOT}/usr/bin/spotbeam"
+          chmod 0755 "${DEB_ROOT}/usr/bin/spotbeam"
+          cp README.md LICENSE "${DEB_ROOT}/usr/share/doc/spotbeam/"
+          cat > "${DEB_ROOT}/DEBIAN/control" <<EOF
+          Package: spotbeam
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: ${DEB_ARCH}
+          Maintainer: separatedolphin <https://github.com/separatedolphin/spotbeam>
+          Homepage: https://github.com/separatedolphin/spotbeam
+          Description: Spotlight any spot on your screen and beam it into Antigravity
+           Native Rust Antigravity plugin with an MCP App live chat-box context indicator,
+           Wayland/X11 Point & Highlight overlay, /capture & /point slash commands,
+           and configurable global hotkeys.
+          EOF
+          dpkg-deb --build --root-owner-group "${DEB_ROOT}" "dist/spotbeam_${VERSION}_${DEB_ARCH}.deb"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotbeam-${{ matrix.deb_arch }}
+          path: dist/
+
+  publish-release:
+    name: Create GitHub Release
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect release assets & SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find artifacts -maxdepth 2 -type f \( -name '*.tar.gz' -o -name '*.deb' \) -exec cp {} release-assets/ \;
+          cp install.sh release-assets/install.sh
+          (
+            cd release-assets
+            sha256sum *.tar.gz *.deb > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Spotbeam ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ### Quick Install (Single Command)
+
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/separatedolphin/spotbeam/main/install.sh | sh
+            ```
+
+            ### Debian / Ubuntu `.deb` Package
+
+            Download the `.deb` asset below for your architecture (`amd64` or `arm64`), then run:
+
+            ```bash
+            sudo dpkg -i spotbeam_*.deb
+            spotbeam install-plugin --sync-hotkeys
+            ```
+
+            ### GitHub Package (OCI / Container)
+
+            ```bash
+            docker pull ghcr.io/separatedolphin/spotbeam:${{ steps.meta.outputs.tag }}
+            ```
+          files: |
+            release-assets/*.tar.gz
+            release-assets/*.deb
+            release-assets/SHA256SUMS.txt
+            release-assets/install.sh
+
+  publish-package:
+    name: Publish GitHub Package (GHCR)
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve tag & version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Stage multi-arch binaries for OCI package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bin/amd64 bin/arm64
+          cp artifacts/spotbeam-amd64/bin/amd64/spotbeam bin/amd64/spotbeam
+          cp artifacts/spotbeam-arm64/bin/arm64/spotbeam bin/arm64/spotbeam
+          chmod 0755 bin/amd64/spotbeam bin/arm64/spotbeam
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch package to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/spotbeam:${{ steps.meta.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/spotbeam:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/spotbeam:latest

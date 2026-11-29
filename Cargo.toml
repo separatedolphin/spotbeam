@@ -1,6 +1,6 @@
 [package]
 name = "spotbeam"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Spotlight any spot on your screen and beam it straight into Antigravity — native Rust MCP server, hotkey point-and-area picker, and auto-context hook."
 license = "MIT"
