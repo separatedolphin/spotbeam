@@ -53,6 +53,8 @@ pub struct CaptureRecord {
     #[serde(default)]
     pub auto_attach_consumed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consumed_by_conversation: Option<String>,
     #[serde(default)]
     pub viewed_count: u32,
@@ -68,6 +70,12 @@ impl CaptureRecord {
         (t - self.created_at).max(0.0)
     }
 
+    pub fn pending_age_seconds(&self, now: Option<f64>) -> f64 {
+        let t = now.unwrap_or_else(unix_now_f64);
+        let origin = self.queued_at.unwrap_or(self.created_at);
+        (t - origin).max(0.0)
+    }
+
     pub fn files_exist(&self) -> bool {
         Path::new(&self.image_path).is_file()
     }
@@ -80,6 +88,8 @@ impl CaptureRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoreState {
     version: u32,
+    #[serde(default)]
+    revision: u64,
     captures: Vec<CaptureRecord>,
 }
 
@@ -87,6 +97,7 @@ impl Default for StoreState {
     fn default() -> Self {
         Self {
             version: 1,
+            revision: 0,
             captures: Vec::new(),
         }
     }
@@ -150,7 +161,8 @@ fn read_state_unlocked() -> StoreState {
         .unwrap_or_default()
 }
 
-fn write_state_unlocked(state: &StoreState) -> Result<()> {
+fn write_state_unlocked(state: &mut StoreState) -> Result<()> {
+    state.revision = state.revision.saturating_add(1);
     let path = state_path()?;
     if let Some(p) = path.parent() {
         fs::create_dir_all(p)?;
@@ -179,7 +191,7 @@ pub fn add_capture(record: CaptureRecord, max_captures: usize) -> Result<Capture
                 remove_capture_files(&old);
             }
         }
-        write_state_unlocked(&state)?;
+        write_state_unlocked(&mut state)?;
         Ok(record)
     })
 }
@@ -223,7 +235,7 @@ pub fn get_capture(capture_id: &str, mark_viewed: bool) -> Result<Option<Capture
             }
         }
         if found.is_some() && mark_viewed {
-            write_state_unlocked(&state)?;
+            write_state_unlocked(&mut state)?;
         }
         Ok(found)
     })
@@ -257,7 +269,7 @@ pub fn get_latest_captures(
             }
         }
         if modified {
-            write_state_unlocked(&state)?;
+            write_state_unlocked(&mut state)?;
         }
         Ok(selected)
     })
@@ -280,7 +292,7 @@ pub fn claim_pending_for_conversation(
             if !c.auto_attach || c.auto_attach_consumed {
                 continue;
             }
-            if !c.files_exist() || c.age_seconds(Some(t)) > ttl_seconds as f64 {
+            if !c.files_exist() || c.pending_age_seconds(Some(t)) > ttl_seconds as f64 {
                 c.auto_attach_consumed = true;
                 modified = true;
                 continue;
@@ -292,7 +304,7 @@ pub fn claim_pending_for_conversation(
         }
 
         if modified {
-            write_state_unlocked(&state)?;
+            write_state_unlocked(&mut state)?;
         }
         claimed.reverse();
         Ok(claimed)
@@ -319,7 +331,122 @@ pub fn clear_captures(delete_files: bool) -> Result<usize> {
             }
             n
         };
-        write_state_unlocked(&state)?;
+        write_state_unlocked(&mut state)?;
         Ok(count)
+    })
+}
+
+/// Snapshot of pending (fresh, unconsumed) and recent captures with a cheap change revision.
+#[derive(Debug, Clone)]
+pub struct ContextSnapshot {
+    pub revision: String,
+    pub pending: Vec<CaptureRecord>,
+    pub recent: Vec<CaptureRecord>,
+}
+
+fn compute_revision(state: &StoreState, now: f64, ttl_seconds: u64) -> String {
+    let mut pending_ids: Vec<&str> = state
+        .captures
+        .iter()
+        .filter(|c| {
+            c.is_pending()
+                && c.files_exist()
+                && c.pending_age_seconds(Some(now)) <= ttl_seconds as f64
+        })
+        .map(|c| c.id.as_str())
+        .collect();
+    pending_ids.reverse();
+    format!("r{}:n{}:p[{}]", state.revision, state.captures.len(), pending_ids.join(","))
+}
+
+/// Compute the current context revision fingerprint without decoding any images.
+pub fn context_state_revision(ttl_seconds: u64) -> Result<String> {
+    let now = unix_now_f64();
+    with_state_lock(|| {
+        let state = read_state_unlocked();
+        Ok(compute_revision(&state, now, ttl_seconds))
+    })
+}
+
+/// Read pending (chronological, oldest first) and recent (newest first) captures without consuming them.
+pub fn get_context_snapshot(ttl_seconds: u64, recent_limit: usize) -> Result<ContextSnapshot> {
+    let now = unix_now_f64();
+    let max_recent = recent_limit.clamp(1, 30);
+    with_state_lock(|| {
+        let state = read_state_unlocked();
+        let revision = compute_revision(&state, now, ttl_seconds);
+
+        let mut pending = Vec::new();
+        let mut recent = Vec::new();
+        for c in &state.captures {
+            if !c.files_exist() {
+                continue;
+            }
+            if c.is_pending() && c.pending_age_seconds(Some(now)) <= ttl_seconds as f64 {
+                pending.push(c.clone());
+            }
+            if recent.len() < max_recent {
+                recent.push(c.clone());
+            }
+        }
+        pending.reverse();
+        Ok(ContextSnapshot {
+            revision,
+            pending,
+            recent,
+        })
+    })
+}
+
+/// Re-queue an existing capture as pending so it attaches to the next Antigravity message.
+pub fn requeue_capture(capture_id: &str) -> Result<bool> {
+    let target_id = capture_id.trim();
+    if target_id.is_empty() {
+        return Ok(false);
+    }
+    let now = unix_now_f64();
+    with_state_lock(|| {
+        let mut state = read_state_unlocked();
+        let mut found = false;
+        if let Some(rec) = state.captures.iter_mut().find(|c| c.id == target_id) {
+            if rec.files_exist() {
+                rec.auto_attach = true;
+                rec.auto_attach_consumed = false;
+                rec.consumed_by_conversation = None;
+                rec.queued_at = Some(now);
+                found = true;
+            }
+        }
+        if found {
+            write_state_unlocked(&mut state)?;
+        }
+        Ok(found)
+    })
+}
+
+/// Dismiss a single pending capture (or all pending captures when `capture_id` is `None`).
+pub fn dismiss_capture(capture_id: Option<&str>, delete_files: bool) -> Result<usize> {
+    let Some(target_id) = capture_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return clear_captures(delete_files);
+    };
+    with_state_lock(|| {
+        let mut state = read_state_unlocked();
+        let mut changed = 0usize;
+        if delete_files {
+            if let Some(pos) = state.captures.iter().position(|c| c.id == target_id) {
+                let removed = state.captures.remove(pos);
+                remove_capture_files(&removed);
+                changed = 1;
+            }
+        } else if let Some(rec) = state.captures.iter_mut().find(|c| c.id == target_id) {
+            if rec.is_pending() {
+                rec.auto_attach_consumed = true;
+                changed = 1;
+            }
+        }
+        if changed > 0 {
+            write_state_unlocked(&mut state)?;
+        }
+        Ok(changed)
     })
 }

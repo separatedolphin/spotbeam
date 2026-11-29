@@ -406,3 +406,27 @@ pub fn encode_image_for_mcp(path: &Path, max_dimension: u32) -> Result<EncodedIm
         })
     }
 }
+
+/// Encode a lightweight JPEG `data:` URL thumbnail suitable for inline MCP App UI previews.
+pub fn encode_thumbnail_data_url(path: &Path, max_dimension: u32) -> Result<String> {
+    let img =
+        image::open(path).with_context(|| format!("Failed to open image {}", path.display()))?;
+    let (w, h) = (img.width(), img.height());
+    let longest = w.max(h);
+    let cap = max_dimension.clamp(64, 640);
+
+    let resized = if longest > cap {
+        let scale = cap as f64 / longest as f64;
+        let nw = ((w as f64 * scale).round() as u32).max(1);
+        let nh = ((h as f64 * scale).round() as u32).max(1);
+        img.resize_exact(nw, nh, FilterType::Triangle)
+    } else {
+        img
+    };
+
+    let rgb = resized.to_rgb8();
+    let mut jpg_bytes = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg_bytes, 82);
+    enc.encode_image(&rgb)?;
+    Ok(format!("data:image/jpeg;base64,{}", BASE64.encode(&jpg_bytes)))
+}

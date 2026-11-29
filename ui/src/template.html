@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spotbeam Context</title>
+  <style>
+/*__SPOTBEAM_CSS__*/
+  </style>
+</head>
+<body>
+  <div id="root" class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 128 128" fill="none">
+            <circle cx="64" cy="64" r="46" stroke="#ef4444" stroke-width="10"/>
+            <circle cx="64" cy="64" r="18" stroke="#f97316" stroke-width="8"/>
+            <line x1="64" y1="6" x2="64" y2="28" stroke="#ef4444" stroke-width="10" stroke-linecap="round"/>
+            <line x1="64" y1="100" x2="64" y2="122" stroke="#ef4444" stroke-width="10" stroke-linecap="round"/>
+            <line x1="6" y1="64" x2="28" y2="64" stroke="#ef4444" stroke-width="10" stroke-linecap="round"/>
+            <line x1="100" y1="64" x2="122" y2="64" stroke="#ef4444" stroke-width="10" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <h1 class="brand-title">Spotbeam</h1>
+          <div class="brand-sub" id="hotkeys-hint">Loading shortcuts…</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-icon" id="btn-refresh" type="button" title="Refresh captures">↻</button>
+      </div>
+    </header>
+
+    <section id="status-banner" class="banner banner-idle" role="status" aria-live="polite">
+      <div class="banner-row">
+        <span class="pulse-dot" id="status-dot"></span>
+        <div class="banner-copy">
+          <div class="banner-title" id="status-title">Watching for screen captures…</div>
+          <div class="banner-detail" id="status-detail">Press your hotkey to beam context into the current chat box.</div>
+        </div>
+      </div>
+      <div class="banner-controls">
+        <label class="toggle">
+          <input type="checkbox" id="toggle-auto-sync" checked />
+          <span>Auto-indicate in chat box</span>
+        </label>
+        <div class="banner-btns">
+          <button class="btn btn-ghost btn-sm" id="btn-resync" type="button" hidden>Re-sync chip</button>
+          <button class="btn btn-danger-ghost btn-sm" id="btn-clear-pending" type="button" hidden>Clear pending</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="action-bar">
+      <button class="btn btn-primary" id="btn-quick-capture" type="button">
+        <span>Quick Capture</span>
+        <kbd id="kbd-quick">Ctrl+Alt+S</kbd>
+      </button>
+      <button class="btn btn-secondary" id="btn-point-capture" type="button">
+        <span>Point &amp; Highlight</span>
+        <kbd id="kbd-point">Ctrl+Alt+A</kbd>
+      </button>
+    </section>
+
+    <div id="error-box" class="error-box" hidden></div>
+
+    <main class="content">
+      <section id="pending-section" class="section" hidden>
+        <div class="section-head">
+          <h2>Queued for Next Message</h2>
+          <span class="count-badge count-badge-active" id="pending-count-badge">0</span>
+        </div>
+        <div id="pending-list" class="card-list"></div>
+      </section>
+
+      <section id="recent-section" class="section">
+        <div class="section-head">
+          <h2>Recent Captures</h2>
+          <span class="count-badge" id="recent-count-badge">0</span>
+        </div>
+        <div id="recent-list" class="card-list"></div>
+        <div id="empty-state" class="empty-state" hidden>
+          <p class="empty-title">No captures yet</p>
+          <p class="empty-copy">
+            Press <kbd id="empty-kbd-quick">Ctrl+Alt+S</kbd> for Quick Capture or
+            <kbd id="empty-kbd-point">Ctrl+Alt+A</kbd> for Point &amp; Highlight.
+            New captures immediately appear as a context chip above the chat box.
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+/*__SPOTBEAM_JS__*/
+  </script>
+</body>
+</html>

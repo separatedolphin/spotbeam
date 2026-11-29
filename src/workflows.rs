@@ -47,6 +47,7 @@ pub fn run_capture_workflow(
         note: note.trim().to_string(),
         auto_attach,
         auto_attach_consumed: false,
+        queued_at: None,
         consumed_by_conversation: None,
         viewed_count: 0,
     };
@@ -135,6 +136,7 @@ pub fn run_point_workflow(
                 note: selection.note,
                 auto_attach,
                 auto_attach_consumed: false,
+                queued_at: None,
                 consumed_by_conversation: None,
                 viewed_count: 0,
             };
@@ -169,6 +171,7 @@ pub fn run_point_workflow(
                 note: selection.note,
                 auto_attach,
                 auto_attach_consumed: false,
+                queued_at: None,
                 consumed_by_conversation: None,
                 viewed_count: 0,
             };
@@ -205,6 +208,7 @@ pub fn run_point_workflow(
                 note: selection.note,
                 auto_attach,
                 auto_attach_consumed: false,
+                queued_at: None,
                 consumed_by_conversation: None,
                 viewed_count: 0,
             };

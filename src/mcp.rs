@@ -2,7 +2,9 @@
 //!
 //! Speaks newline-delimited JSON-RPC 2.0 over stdin/stdout (2024-11-05, 2025-03-26, 2025-06-18).
 
+use std::collections::HashMap;
 use std::env;
+use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
@@ -10,16 +12,32 @@ use serde_json::{json, Value};
 
 use crate::config::{config_file_path, normalize_hotkey_str, AppConfig};
 use crate::hotkeys::{list_gnome_hotkeys, sync_hotkeys};
-use crate::imaging::encode_image_for_mcp;
+use crate::imaging::{encode_image_for_mcp, encode_thumbnail_data_url};
 use crate::portal::CaptureError;
 use crate::store::{
-    clear_captures, get_capture, get_latest_captures, list_captures, CaptureRecord,
+    clear_captures, context_state_revision, dismiss_capture, get_capture, get_context_snapshot,
+    get_latest_captures, list_captures, requeue_capture, CaptureRecord,
 };
 use crate::workflows::{run_capture_workflow, run_point_workflow};
 
 const SERVER_NAME: &str = "spotbeam";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+pub const PANEL_UI_URI: &str = "ui://spotbeam/context-panel.html";
+pub const PANEL_UI_MIME_TYPE: &str = "text/html;profile=mcp-app";
+const PANEL_HTML: &str = include_str!("../plugin/ui/context-panel.html");
+
+fn load_panel_html() -> String {
+    if let Ok(path) = env::var("SPOTBEAM_APP_HTML") {
+        let trimmed = path.trim();
+        if !trimmed.is_empty() {
+            if let Ok(contents) = fs::read_to_string(trimmed) {
+                return contents;
+            }
+        }
+    }
+    PANEL_HTML.to_string()
+}
 
 fn tools_schema() -> Value {
     json!([
@@ -185,6 +203,121 @@ fn tools_schema() -> Value {
                 },
                 "additionalProperties": false
             }
+        },
+        {
+            "name": "open_spotbeam_panel",
+            "title": "Spotbeam",
+            "description": "Open the live Spotbeam screen-context side panel in Antigravity. Watches for new hotkey captures and automatically surfaces a live context chip above the current chat box, with capture thumbnails and quick capture/clear controls.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            },
+            "_meta": {
+                "ui": {
+                    "resourceUri": PANEL_UI_URI
+                },
+                "com.google.antigravity/ui": {
+                    "entrypoints": [
+                        {
+                            "type": "aux_pane",
+                            "title": "Spotbeam"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "app_get_context_state",
+            "description": "Spotbeam MCP App helper: poll pending and recent screen captures with a lightweight revision fingerprint so the side panel can immediately update the chat box context chip when new captures arrive.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "since_revision": {
+                        "type": "string",
+                        "description": "Previous revision token; if unchanged, returns {unchanged: true} without encoding thumbnails."
+                    },
+                    "include_thumbnails": {
+                        "type": "boolean",
+                        "default": true
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "default": 8,
+                        "minimum": 1,
+                        "maximum": 20
+                    }
+                },
+                "additionalProperties": false
+            },
+            "_meta": {
+                "ui": {
+                    "visibility": ["app"]
+                }
+            }
+        },
+        {
+            "name": "app_dismiss_pending",
+            "description": "Spotbeam MCP App helper: dismiss one or all pending captures from the auto-attach queue and return the updated context state.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "capture_id": {
+                        "type": "string",
+                        "description": "Optional specific capture ID to dismiss; omit to clear all pending captures."
+                    },
+                    "delete_files": {
+                        "type": "boolean",
+                        "default": false
+                    }
+                },
+                "additionalProperties": false
+            },
+            "_meta": {
+                "ui": {
+                    "visibility": ["app"]
+                }
+            }
+        },
+        {
+            "name": "app_trigger_capture",
+            "description": "Spotbeam MCP App helper: launch an interactive Quick Capture or Point & Highlight capture and queue it as pending context for the current chat box.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "enum": ["quick", "point"],
+                        "default": "quick"
+                    }
+                },
+                "additionalProperties": false
+            },
+            "_meta": {
+                "ui": {
+                    "visibility": ["app"]
+                }
+            }
+        },
+        {
+            "name": "app_requeue_capture",
+            "description": "Spotbeam MCP App helper: re-queue an existing capture as pending context for the next message.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "capture_id": {
+                        "type": "string",
+                        "description": "The capture ID to attach to the next message."
+                    }
+                },
+                "required": ["capture_id"],
+                "additionalProperties": false
+            },
+            "_meta": {
+                "ui": {
+                    "visibility": ["app"]
+                }
+            }
         }
     ])
 }
@@ -218,6 +351,121 @@ fn format_record_metadata(rec: &CaptureRecord) -> Value {
         meta.insert("user_note".into(), json!(rec.note));
     }
     Value::Object(meta)
+}
+
+fn format_app_capture_item(
+    rec: &CaptureRecord,
+    is_pending: bool,
+    thumbs: &mut HashMap<String, Option<String>>,
+    include_thumbnails: bool,
+) -> Value {
+    let thumb = if include_thumbnails {
+        thumbs
+            .entry(rec.id.clone())
+            .or_insert_with(|| encode_thumbnail_data_url(Path::new(&rec.image_path), 320).ok())
+            .clone()
+    } else {
+        None
+    };
+
+    let mut obj = serde_json::Map::new();
+    obj.insert("id".into(), json!(rec.id));
+    obj.insert("mode".into(), json!(rec.mode));
+    obj.insert("source".into(), json!(rec.source));
+    obj.insert("width".into(), json!(rec.width));
+    obj.insert("height".into(), json!(rec.height));
+    obj.insert("created_iso".into(), json!(rec.created_iso));
+    obj.insert(
+        "age_seconds".into(),
+        json!((rec.age_seconds(None) * 10.0).round() / 10.0),
+    );
+    obj.insert("note".into(), json!(rec.note));
+    obj.insert("pending".into(), json!(is_pending));
+    obj.insert("has_context_image".into(), json!(rec.context_image_path.is_some()));
+    obj.insert(
+        "resource_uri".into(),
+        json!(format!("spotbeam://captures/{}", rec.id)),
+    );
+    if rec.context_image_path.is_some() {
+        obj.insert(
+            "context_resource_uri".into(),
+            json!(format!("spotbeam://captures/{}/context", rec.id)),
+        );
+        if let Some(cw) = rec.context_width {
+            obj.insert("context_width".into(), json!(cw));
+        }
+        if let Some(ch) = rec.context_height {
+            obj.insert("context_height".into(), json!(ch));
+        }
+    }
+    if let Some(pt) = &rec.point {
+        obj.insert("point".into(), json!(pt));
+    }
+    if let Some(b) = &rec.selected_box {
+        obj.insert("selected_box".into(), json!(b));
+    }
+    if let Some(t) = thumb {
+        obj.insert("thumbnail_data_url".into(), json!(t));
+    }
+    Value::Object(obj)
+}
+
+fn build_context_state_response(
+    cfg: &AppConfig,
+    include_thumbnails: bool,
+    limit: usize,
+) -> Result<(String, Value), (i32, String)> {
+    let snap = get_context_snapshot(cfg.capture.auto_attach_ttl_seconds, limit)
+        .map_err(|e| (-32603, format!("Store error: {e}")))?;
+
+    let mut thumbs: HashMap<String, Option<String>> = HashMap::new();
+    let pending_ids: std::collections::HashSet<&str> =
+        snap.pending.iter().map(|r| r.id.as_str()).collect();
+
+    let pending_json: Vec<Value> = snap
+        .pending
+        .iter()
+        .map(|r| format_app_capture_item(r, true, &mut thumbs, include_thumbnails))
+        .collect();
+    let recent_json: Vec<Value> = snap
+        .recent
+        .iter()
+        .map(|r| {
+            let is_p = pending_ids.contains(r.id.as_str());
+            format_app_capture_item(r, is_p, &mut thumbs, include_thumbnails)
+        })
+        .collect();
+
+    let summary = if snap.pending.is_empty() {
+        format!(
+            "Spotbeam context monitor active (0 pending captures; {} recent). Hotkeys: Quick={}, Point={}.",
+            snap.recent.len(),
+            cfg.hotkeys.quick_capture,
+            cfg.hotkeys.point_capture
+        )
+    } else {
+        let ids: Vec<&str> = snap.pending.iter().map(|r| r.id.as_str()).collect();
+        format!(
+            "Spotbeam context monitor active ({} pending capture(s) queued for chat box: {}).",
+            snap.pending.len(),
+            ids.join(", ")
+        )
+    };
+
+    let structured = json!({
+        "unchanged": false,
+        "revision": snap.revision,
+        "pending_count": snap.pending.len(),
+        "auto_attach_ttl_seconds": cfg.capture.auto_attach_ttl_seconds,
+        "hotkeys": {
+            "quick_capture": cfg.hotkeys.quick_capture,
+            "point_capture": cfg.hotkeys.point_capture
+        },
+        "pending": pending_json,
+        "recent": recent_json
+    });
+
+    Ok((summary, structured))
 }
 
 fn build_capture_content(
@@ -511,18 +759,160 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                 "isError": false
             }))
         }
+        "open_spotbeam_panel" => {
+            let (summary, structured) = build_context_state_response(&cfg, true, 8)?;
+            Ok(json!({
+                "content": [{ "type": "text", "text": summary }],
+                "structuredContent": structured,
+                "isError": false
+            }))
+        }
+        "app_get_context_state" => {
+            let since = args
+                .get("since_revision")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let include_thumbs = args
+                .get("include_thumbnails")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|v| v.clamp(1, 20) as usize)
+                .unwrap_or(8);
+
+            if let Some(prev_rev) = since {
+                let current_rev = context_state_revision(cfg.capture.auto_attach_ttl_seconds)
+                    .map_err(|e| (-32603, format!("Store error: {e}")))?;
+                if current_rev == prev_rev {
+                    return Ok(json!({
+                        "content": [{ "type": "text", "text": "Unchanged." }],
+                        "structuredContent": {
+                            "unchanged": true,
+                            "revision": current_rev
+                        },
+                        "isError": false
+                    }));
+                }
+            }
+
+            let (summary, structured) =
+                build_context_state_response(&cfg, include_thumbs, limit)?;
+            Ok(json!({
+                "content": [{ "type": "text", "text": summary }],
+                "structuredContent": structured,
+                "isError": false
+            }))
+        }
+        "app_dismiss_pending" => {
+            let cap_id = args.get("capture_id").and_then(Value::as_str);
+            let delete_files = args
+                .get("delete_files")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let dismissed = dismiss_capture(cap_id, delete_files)
+                .map_err(|e| (-32603, format!("Store error: {e}")))?;
+            let (_, structured) = build_context_state_response(&cfg, true, 8)?;
+            Ok(json!({
+                "content": [{ "type": "text", "text": format!("Dismissed {dismissed} capture(s).") }],
+                "structuredContent": structured,
+                "isError": false
+            }))
+        }
+        "app_trigger_capture" => {
+            let mode = args
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("quick");
+            let res = if mode == "point" {
+                run_point_workflow(
+                    &cfg,
+                    true,
+                    cfg.hotkeys.point_quick_commit,
+                    "panel",
+                    true,
+                    false,
+                )
+            } else {
+                run_capture_workflow(&cfg, true, "panel", true, "", false)
+            };
+            match res {
+                Ok(_) => {
+                    let (summary, structured) = build_context_state_response(&cfg, true, 8)?;
+                    Ok(json!({
+                        "content": [{ "type": "text", "text": summary }],
+                        "structuredContent": structured,
+                        "isError": false
+                    }))
+                }
+                Err(CaptureError::Cancelled) => {
+                    let (_, structured) = build_context_state_response(&cfg, true, 8)?;
+                    Ok(json!({
+                        "content": [{ "type": "text", "text": "Capture was cancelled by the user." }],
+                        "structuredContent": structured,
+                        "isError": false
+                    }))
+                }
+                Err(CaptureError::Failed(msg)) => Ok(json!({
+                    "content": [{ "type": "text", "text": format!("Capture failed: {msg}") }],
+                    "isError": true
+                })),
+            }
+        }
+        "app_requeue_capture" => {
+            let cap_id = args
+                .get("capture_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if cap_id.is_empty() {
+                return Ok(json!({
+                    "content": [{ "type": "text", "text": "capture_id is required." }],
+                    "isError": true
+                }));
+            }
+            let ok = requeue_capture(cap_id)
+                .map_err(|e| (-32603, format!("Store error: {e}")))?;
+            if !ok {
+                return Ok(json!({
+                    "content": [{ "type": "text", "text": format!("Capture '{cap_id}' was not found on disk.") }],
+                    "isError": true
+                }));
+            }
+            let (summary, structured) = build_context_state_response(&cfg, true, 8)?;
+            Ok(json!({
+                "content": [{ "type": "text", "text": summary }],
+                "structuredContent": structured,
+                "isError": false
+            }))
+        }
         other => Err((-32602, format!("Unknown tool: {other}"))),
     }
 }
 
 fn handle_resources_list() -> Result<Value, (i32, String)> {
     let records = list_captures(10, false).map_err(|e| (-32603, e.to_string()))?;
-    let mut resources = vec![json!({
-        "uri": "spotbeam://captures/latest",
-        "name": "Latest Screen Capture",
-        "description": "Most recent hotkey or on-demand Spotbeam screen capture image.",
-        "mimeType": "image/png"
-    })];
+    let mut resources = vec![
+        json!({
+            "uri": PANEL_UI_URI,
+            "name": "Spotbeam Context Panel",
+            "description": "Live side panel that watches for Spotbeam captures and displays a context chip in the current Antigravity chat box.",
+            "mimeType": PANEL_UI_MIME_TYPE,
+            "_meta": {
+                "ui": {
+                    "prefersBorder": false
+                }
+            }
+        }),
+        json!({
+            "uri": "spotbeam://captures/latest",
+            "name": "Latest Screen Capture",
+            "description": "Most recent hotkey or on-demand Spotbeam screen capture image.",
+            "mimeType": "image/png"
+        }),
+    ];
     for rec in records {
         let mut desc = format!(
             "{} {}x{} at {}",
@@ -537,26 +927,63 @@ fn handle_resources_list() -> Result<Value, (i32, String)> {
             "description": desc,
             "mimeType": "image/png"
         }));
+        if rec.context_image_path.is_some() {
+            resources.push(json!({
+                "uri": format!("spotbeam://captures/{}/context", rec.id),
+                "name": format!("Capture {} (Context)", rec.id),
+                "description": format!("Annotated full window/screen context for {}", rec.id),
+                "mimeType": "image/png"
+            }));
+        }
     }
     Ok(json!({ "resources": resources }))
 }
 
 fn handle_resources_read(uri: &str) -> Result<Value, (i32, String)> {
+    if uri == PANEL_UI_URI {
+        return Ok(json!({
+            "contents": [{
+                "uri": PANEL_UI_URI,
+                "mimeType": PANEL_UI_MIME_TYPE,
+                "text": load_panel_html(),
+                "_meta": {
+                    "ui": {
+                        "prefersBorder": false
+                    }
+                }
+            }]
+        }));
+    }
+
     let cfg = AppConfig::load().unwrap_or_default();
-    let rec = if uri == "spotbeam://captures/latest" {
+    let (img_path, _rec) = if uri == "spotbeam://captures/latest" {
         let recs = get_latest_captures(1, false, true).map_err(|e| (-32603, e.to_string()))?;
-        recs.into_iter()
+        let r = recs
+            .into_iter()
             .next()
-            .ok_or_else(|| (-32002, "No captures available.".to_string()))?
-    } else if let Some(cap_id) = uri.strip_prefix("spotbeam://captures/") {
-        get_capture(cap_id, true)
-            .map_err(|e| (-32603, e.to_string()))?
-            .ok_or_else(|| (-32002, format!("Capture not found: {cap_id}")))?
+            .ok_or_else(|| (-32002, "No captures available.".to_string()))?;
+        (r.image_path.clone(), r)
+    } else if let Some(rest) = uri.strip_prefix("spotbeam://captures/") {
+        if let Some(cap_id) = rest.strip_suffix("/context") {
+            let r = get_capture(cap_id, true)
+                .map_err(|e| (-32603, e.to_string()))?
+                .ok_or_else(|| (-32002, format!("Capture not found: {cap_id}")))?;
+            let ctx = r
+                .context_image_path
+                .clone()
+                .ok_or_else(|| (-32002, format!("Capture {cap_id} has no context image.")))?;
+            (ctx, r)
+        } else {
+            let r = get_capture(rest, true)
+                .map_err(|e| (-32603, e.to_string()))?
+                .ok_or_else(|| (-32002, format!("Capture not found: {rest}")))?;
+            (r.image_path.clone(), r)
+        }
     } else {
         return Err((-32002, format!("Unknown resource URI: {uri}")));
     };
 
-    let enc = encode_image_for_mcp(Path::new(&rec.image_path), cfg.capture.max_dimension)
+    let enc = encode_image_for_mcp(Path::new(&img_path), cfg.capture.max_dimension)
         .map_err(|e| (-32603, format!("Failed to encode resource: {e}")))?;
     Ok(json!({
         "contents": [{
@@ -593,7 +1020,7 @@ pub fn handle_jsonrpc_message(msg: &Value) -> Option<Value> {
                     "name": SERVER_NAME,
                     "version": SERVER_VERSION
                 },
-                "instructions": "Use capture_screen when the user asks you to look at their screen. Use get_capture or get_latest_capture when the user pressed a Spotbeam hotkey or when Spotbeam's PreInvocation hook announces a pending capture_id. Use configure_hotkeys when the user wants to customize their Spotbeam keyboard shortcuts."
+                "instructions": "Use capture_screen when the user asks you to look at their screen. Use get_capture or get_latest_capture when the user pressed a Spotbeam hotkey or when Spotbeam's PreInvocation hook or attached context chip announces a capture_id. Use open_spotbeam_panel to open the live Spotbeam side panel that watches for captures and shows a context chip in the current chat box. Use configure_hotkeys when the user wants to customize their Spotbeam keyboard shortcuts."
             }))
         }
         "ping" => Ok(json!({})),

@@ -33,9 +33,14 @@ When you're debugging a UI glitch, reading a chart, or staring at an error dialo
      - **Type an optional note** right in the toolbar and press **Enter** (`Esc` cancels, right-click resets).
    - Switch to Antigravity and simply ask *"Why is this misaligned?"* — Spotbeam's `PreInvocation` hook automatically attaches the capture to your prompt so Antigravity inspects it immediately, with no copy-pasting or explaining.
 
-2. **On-Demand Screen Context ("Look at my screen")**
-   - Say *"look at my screen"*, *"what's on my screen?"*, or *"let me point to something on screen"* anytime in Antigravity.
-   - Antigravity calls the `spotbeam_mcp` server directly over stdio and receives full visual context via MCP `ImageContent`.
+2. **Live Chat-Box Context Indicator (Antigravity MCP App)**
+   - Open the **Spotbeam** side panel in your conversation (**Overview → Plugins → Spotbeam**, side panel **`+` → Spotbeam**, or ask *"Open the Spotbeam panel"*).
+   - Whenever you take a capture with a hotkey (or from the panel), Spotbeam detects the new pending capture within ~1 second and calls `updateModelContext` so a clean **`🎯 spotbeam`** context chip (or **`🎯 spotbeam (N)`** for multiple captures) appears right above the current chat box composer — even if you switch to another side-panel tab.
+   - Preview thumbnails of queued captures, dismiss individual captures, or re-queue recent captures directly to your next message; the chip automatically clears once your message is sent or dismissed.
+
+3. **Chat Slash Commands (`/capture`, `/point`) & On-Demand Screen Context**
+   - Type **`/capture`** (or **`/capture full`**) or **`/point`** directly in the Antigravity chat box to launch a quick capture or Point & Highlight overlay without opening the side panel.
+   - Or simply say *"look at my screen"*, *"what's on my screen?"*, or *"let me point to something on screen"* anytime — Antigravity calls `spotbeam_mcp` directly over stdio and receives full visual context via MCP `ImageContent`.
 
 ## How It Works
 
@@ -165,10 +170,13 @@ Spotbeam implements the Model Context Protocol (`2024-11-05`, `2025-03-26`, `202
 | `clear_captures` | Acknowledge pending hotkey captures, or delete cached files with `delete_files=true`. |
 | `get_config` | Inspect `~/.config/spotbeam/config.toml` and active desktop hotkeys. |
 | `configure_hotkeys` | Update shortcuts in `config.toml` and sync them to the desktop immediately. |
+| `open_spotbeam_panel` | Open the live Spotbeam MCP App side panel (`aux_pane`) that watches for hotkey captures and surfaces a context chip above the current chat box. |
 
 **MCP Resources:**
+- `ui://spotbeam/context-panel.html` — Bundled single-file MCP App (`text/html;profile=mcp-app`) for the live side panel & chat-box context indicator
 - `spotbeam://captures/latest` — Latest captured image (`image/png` blob)
 - `spotbeam://captures/<capture_id>` — Specific captured image by ID
+- `spotbeam://captures/<capture_id>/context` — Annotated full window/screen context image for a point or region capture
 
 ---
 

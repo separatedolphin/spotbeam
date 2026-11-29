@@ -157,6 +157,7 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         note: "why is this badge red?".into(),
         auto_attach: true,
         auto_attach_consumed: false,
+        queued_at: None,
         consumed_by_conversation: None,
         viewed_count: 0,
     };
@@ -253,8 +254,49 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         "clear_captures",
         "get_config",
         "configure_hotkeys",
+        "open_spotbeam_panel",
+        "app_get_context_state",
+        "app_dismiss_pending",
+        "app_trigger_capture",
+        "app_requeue_capture",
     ] {
         assert!(names.contains(&expected), "Missing MCP tool: {expected}");
+    }
+
+    // Verify MCP App metadata and Antigravity aux_pane entrypoint on open_spotbeam_panel
+    let panel_tool = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "open_spotbeam_panel")
+        .unwrap();
+    assert_eq!(
+        panel_tool["_meta"]["ui"]["resourceUri"],
+        "ui://spotbeam/context-panel.html"
+    );
+    assert_eq!(
+        panel_tool["_meta"]["com.google.antigravity/ui"]["entrypoints"][0]["type"],
+        "aux_pane"
+    );
+    assert_eq!(
+        panel_tool["_meta"]["com.google.antigravity/ui"]["entrypoints"][0]["title"],
+        "Spotbeam"
+    );
+
+    // Verify app-only visibility on internal helpers
+    for helper in [
+        "app_get_context_state",
+        "app_dismiss_pending",
+        "app_trigger_capture",
+        "app_requeue_capture",
+    ] {
+        let t = tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == helper)
+            .unwrap();
+        assert_eq!(t["_meta"]["ui"]["visibility"], json!(["app"]));
     }
 
     let got = rpc(json!({
@@ -288,7 +330,42 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         .iter()
         .map(|r| r["uri"].as_str().unwrap())
         .collect();
+    assert!(uris.contains(&"ui://spotbeam/context-panel.html"));
     assert!(uris.contains(&"spotbeam://captures/latest"));
+    let ctx_uri = format!("spotbeam://captures/{cap_id}/context");
+    assert!(uris.contains(&ctx_uri.as_str()));
+
+    let ui_read = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 50,
+        "method": "resources/read",
+        "params": { "uri": "ui://spotbeam/context-panel.html" }
+    }))
+    .unwrap();
+    assert_eq!(
+        ui_read["result"]["contents"][0]["mimeType"],
+        "text/html;profile=mcp-app"
+    );
+    assert_eq!(
+        ui_read["result"]["contents"][0]["_meta"]["ui"]["prefersBorder"],
+        false
+    );
+    let ui_html = ui_read["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(ui_html.starts_with("<!DOCTYPE html>"));
+    assert!(ui_html.contains("Spotbeam"));
+
+    let ctx_read = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 51,
+        "method": "resources/read",
+        "params": { "uri": ctx_uri }
+    }))
+    .unwrap();
+    let ctx_blob = BASE64
+        .decode(ctx_read["result"]["contents"][0]["blob"].as_str().unwrap())
+        .unwrap();
+    let ctx_decoded = image::load_from_memory(&ctx_blob).unwrap();
+    assert_eq!((ctx_decoded.width(), ctx_decoded.height()), (1280, 720));
 
     let res_read = rpc(json!({
         "jsonrpc": "2.0",
@@ -316,6 +393,137 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         .unwrap()
         .contains("Ctrl+Alt+S"));
 
+    // Exercise MCP App panel launch, revision polling, live new capture detection, and dismiss
+    let panel_resp = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "tools/call",
+        "params": { "name": "open_spotbeam_panel", "arguments": {} }
+    }))
+    .unwrap();
+    assert_eq!(panel_resp["result"]["isError"], false);
+    let rev1 = panel_resp["result"]["structuredContent"]["revision"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(panel_resp["result"]["structuredContent"]["pending_count"], 0);
+    assert_eq!(
+        panel_resp["result"]["structuredContent"]["recent"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        panel_resp["result"]["structuredContent"]["recent"][0]["thumbnail_data_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/jpeg;base64,")
+    );
+
+    // Poll with unchanged revision -> fast unchanged response
+    let poll_same = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "tools/call",
+        "params": {
+            "name": "app_get_context_state",
+            "arguments": { "since_revision": rev1 }
+        }
+    }))
+    .unwrap();
+    assert_eq!(poll_same["result"]["structuredContent"]["unchanged"], true);
+
+    // Simulate a fresh hotkey capture arriving while the panel is open
+    let cap_id_2 = generate_capture_id();
+    let (primary2, _) = allocate_capture_paths(&cap_id_2).unwrap();
+    create_sample_png(&primary2, 320, 200);
+    add_capture(
+        CaptureRecord {
+            id: cap_id_2.clone(),
+            created_at: unix_now_f64(),
+            created_iso: local_iso_now(),
+            mode: "interactive".into(),
+            source: "hotkey".into(),
+            image_path: primary2.to_string_lossy().to_string(),
+            width: 320,
+            height: 200,
+            context_image_path: None,
+            context_width: None,
+            context_height: None,
+            point: None,
+            selected_box: None,
+            note: "check this layout".into(),
+            auto_attach: true,
+            auto_attach_consumed: false,
+            queued_at: None,
+            consumed_by_conversation: None,
+            viewed_count: 0,
+        },
+        30,
+    )
+    .unwrap();
+
+    // Poll detects the new pending capture immediately
+    let poll_new = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "tools/call",
+        "params": {
+            "name": "app_get_context_state",
+            "arguments": { "since_revision": rev1 }
+        }
+    }))
+    .unwrap();
+    assert_eq!(poll_new["result"]["structuredContent"]["unchanged"], false);
+    assert_eq!(poll_new["result"]["structuredContent"]["pending_count"], 1);
+    assert_eq!(
+        poll_new["result"]["structuredContent"]["pending"][0]["id"],
+        cap_id_2
+    );
+    assert_eq!(
+        poll_new["result"]["structuredContent"]["pending"][0]["resource_uri"],
+        format!("spotbeam://captures/{cap_id_2}")
+    );
+
+    // Dismiss the pending capture via app_dismiss_pending
+    let dismiss_resp = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "tools/call",
+        "params": {
+            "name": "app_dismiss_pending",
+            "arguments": { "capture_id": cap_id_2 }
+        }
+    }))
+    .unwrap();
+    assert_eq!(dismiss_resp["result"]["isError"], false);
+    assert_eq!(
+        dismiss_resp["result"]["structuredContent"]["pending_count"],
+        0
+    );
+
+    // Re-queue a previously dismissed capture via app_requeue_capture
+    let requeue_resp = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 12,
+        "method": "tools/call",
+        "params": {
+            "name": "app_requeue_capture",
+            "arguments": { "capture_id": cap_id_2 }
+        }
+    }))
+    .unwrap();
+    assert_eq!(requeue_resp["result"]["isError"], false);
+    assert_eq!(
+        requeue_resp["result"]["structuredContent"]["pending_count"],
+        1
+    );
+    assert_eq!(
+        requeue_resp["result"]["structuredContent"]["pending"][0]["id"],
+        cap_id_2
+    );
+
     drop(stdin);
     let status = mcp.wait().unwrap();
     assert!(status.success());
@@ -334,11 +542,18 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
     assert!(plugin_td.path().join("hooks.json").is_file());
     assert!(plugin_td.path().join("assets/logo.svg").is_file());
     assert!(plugin_td.path().join("rules/AGENTS.md").is_file());
+    let capture_skill =
+        fs::read_to_string(plugin_td.path().join("skills/capture/SKILL.md")).unwrap();
+    assert!(capture_skill.contains("name: capture"));
+    assert!(capture_skill.contains("capture_screen"));
+    let point_skill = fs::read_to_string(plugin_td.path().join("skills/point/SKILL.md")).unwrap();
+    assert!(point_skill.contains("name: point"));
+    assert!(point_skill.contains("point_overlay=true"));
 
     let pjson: Value =
         serde_json::from_str(&fs::read_to_string(plugin_td.path().join("plugin.json")).unwrap())
             .unwrap();
     assert_eq!(pjson["name"], "spotbeam");
 
-    assert_eq!(clear_captures(true).unwrap(), 1);
+    assert_eq!(clear_captures(true).unwrap(), 2);
 }
