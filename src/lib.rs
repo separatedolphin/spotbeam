@@ -1,0 +1,11 @@
+pub mod config;
+pub mod hook;
+pub mod hotkeys;
+pub mod imaging;
+pub mod mcp;
+pub mod notify;
+pub mod overlay;
+pub mod plugin;
+pub mod portal;
+pub mod store;
+pub mod workflows;
