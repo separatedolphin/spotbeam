@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spotbeam: show your agent exactly what you mean</title>
+  <meta name="description" content="Spotbeam lets you point at anything on your screen and beam it straight into your Antigravity conversation. Try the interactive demo." />
+  <meta name="theme-color" content="#ffffff" />
+  <meta property="og:title" content="Spotbeam: show your agent exactly what you mean" />
+  <meta property="og:description" content="Point at anything on your screen and beam it straight into Antigravity. Try the interactive demo." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500&display=swap" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ============ Shared SVG symbols ============ -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-mark" viewBox="0 0 32 32">
+      <g transform="rotate(-45 16 16)" fill="none" stroke-width="3.4" stroke-linecap="round">
+        <circle cx="16" cy="16" r="10" stroke="#4285f4" stroke-dasharray="11.7 51.13" stroke-dashoffset="0" />
+        <circle cx="16" cy="16" r="10" stroke="#34a853" stroke-dasharray="11.7 51.13" stroke-dashoffset="-15.71" />
+        <circle cx="16" cy="16" r="10" stroke="#fbbc04" stroke-dasharray="11.7 51.13" stroke-dashoffset="-31.42" />
+        <circle cx="16" cy="16" r="10" stroke="#ea4335" stroke-dasharray="11.7 51.13" stroke-dashoffset="-47.12" />
+      </g>
+      <circle cx="16" cy="16" r="3.6" fill="#1a73e8" />
+    </symbol>
+    <symbol id="i-reticle" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="6.5" />
+        <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+      </g>
+      <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+    </symbol>
+    <symbol id="i-capture" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+      <rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="currentColor" opacity=".9" />
+    </symbol>
+    <symbol id="i-send" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" />
+    </symbol>
+    <symbol id="i-github" viewBox="0 0 16 16">
+      <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M16 1H6a2 2 0 0 0-2 2v12h2V3h10V1zm3 4H10a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16h-9V7h9v14z" />
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" />
+    </symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M11 4h2v12l5.5-5.5 1.42 1.42L12 19.84l-7.92-7.92L5.5 10.5 11 16z" />
+    </symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 2c.5 4.6 2.4 7.4 7.9 8.6.6.1.6 1 0 1.1C14.4 13 12.5 15.7 12 20.3c-.1.6-1 .6-1 0-.5-4.6-2.4-7.3-7.9-8.6-.6-.1-.6-1 0-1.1C8.6 9.4 10.5 6.6 11 2c.1-.6.9-.6 1 0Z" />
+    </symbol>
+  </svg>
+
+  <!-- ============ Nav ============ -->
+  <header class="nav" id="nav">
+    <a class="brand" href="#top" aria-label="Spotbeam home">
+      <svg class="brand-mark" aria-hidden="true"><use href="#i-mark" /></svg>
+      <span>Spotbeam</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#demo">Try it</a>
+      <a href="#how">How it works</a>
+      <a class="btn btn-tonal btn-sm" href="https://github.com/separatedolphin/spotbeam" target="_blank" rel="noopener">
+        <svg class="ico" aria-hidden="true"><use href="#i-github" /></svg> GitHub
+      </a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- ============ Hero ============ -->
+    <section class="hero">
+      <div class="hero-bg" aria-hidden="true">
+        <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
+        <div class="dots"></div>
+      </div>
+
+      <p class="eyebrow reveal">A screen-context plugin for Antigravity</p>
+      <h1 class="hero-title reveal">
+        Show your agent
+        <span class="hl">exactly<span class="hl-box" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="hl-cursor" aria-hidden="true"></span><span class="hl-chip" aria-hidden="true"><svg><use href="#i-reticle" /></svg>spotbeam</span></span>
+        what you mean.
+      </h1>
+      <p class="lede reveal">
+        Point at anything on your screen and beam it straight into your conversation.
+        Your agent gets a close-up <em>and</em> the bigger picture, so you can stop describing and start asking.
+      </p>
+      <div class="hero-cta reveal">
+        <a class="btn btn-filled" href="#demo">Try the demo <svg class="ico" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+        <a class="btn btn-text" href="#how">See how it works</a>
+      </div>
+    </section>
+
+    <!-- ============ Demo ============ -->
+    <section class="demo" id="demo" aria-labelledby="demo-title">
+      <div class="section-head reveal">
+        <p class="eyebrow">Interactive demo</p>
+        <h2 id="demo-title">Go on, point at something.</h2>
+        <p>This is a pretend desktop. Find something that looks off, highlight it, and watch it land in the chat.</p>
+      </div>
+
+      <div class="demo-controls reveal">
+        <div class="seg" role="tablist" aria-label="Spotbeam tool">
+          <button class="seg-btn is-active" role="tab" aria-selected="true" data-mode="point">
+            <svg class="ico" aria-hidden="true"><use href="#i-reticle" /></svg>
+            Point &amp; highlight
+            <span class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd></span>
+          </button>
+          <button class="seg-btn" role="tab" aria-selected="false" data-mode="capture">
+            <svg class="ico" aria-hidden="true"><use href="#i-capture" /></svg>
+            Quick capture
+            <span class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>S</kbd></span>
+          </button>
+        </div>
+        <div class="scenes" role="tablist" aria-label="Pretend app">
+          <button class="pill is-active" data-scene="checkout">🛒 Checkout</button>
+          <button class="pill" data-scene="dashboard">📈 Dashboard</button>
+          <button class="pill" data-scene="editor">⌨️ Code editor</button>
+        </div>
+      </div>
+
+      <div class="stage reveal">
+        <!-- ---------- Pretend desktop window ---------- -->
+        <div class="desk">
+          <div class="win-bar">
+            <span class="win-title" id="winTitle">pebble.shop/checkout</span>
+            <span class="win-btns" aria-hidden="true"><i></i><i></i><i class="x"></i></span>
+          </div>
+
+          <div class="screen" id="screen">
+            <!-- Scene 1: Checkout -->
+            <div class="scene scene-checkout is-active" data-scene="checkout" data-title="pebble.shop/checkout">
+              <div class="sc-top">
+                <span class="sc-logo">pebble<b>&amp;</b>co</span>
+                <span class="sc-steps"><span class="done">Cart</span><span class="done">Shipping</span><span class="cur">Payment</span></span>
+              </div>
+              <div class="sc-body">
+                <div class="sc-cart" data-spot="items">
+                  <h4>Your cart <small>3 items</small></h4>
+                  <div class="item">
+                    <span class="thumb t1"><i></i></span>
+                    <span class="meta"><b>Linen tote bag</b><small>Sand · Qty 1</small></span>
+                    <span class="price">$24.00</span>
+                  </div>
+                  <div class="item">
+                    <span class="thumb t2"><i></i></span>
+                    <span class="meta"><b>Wool throw</b><small>Moss · Qty 1</small></span>
+                    <span class="price">$36.00</span>
+                  </div>
+                  <div class="item">
+                    <span class="thumb broken" data-spot="image"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 5v6.6l-3-3-4 4-4-4-4 4-3-3V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zm-3 6.4 3 3V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6.6l3 3 4-4 4 4z"/></svg><small>img_ceramic_mug.jpg</small></span>
+                    <span class="meta"><b>Ceramic mug</b><small>Speckle · Qty 1</small></span>
+                    <span class="price">$18.00</span>
+                  </div>
+                  <div class="promo" data-spot="promo">
+                    <span class="promo-field">WELCOME10</span>
+                    <span class="promo-ok">✓ Applied</span>
+                  </div>
+                </div>
+                <div class="sc-summary">
+                  <h4>Order summary</h4>
+                  <div class="row"><span>Subtotal</span><span>$78.00</span></div>
+                  <div class="row"><span>Shipping</span><span>$6.00</span></div>
+                  <div class="row green"><span>Promo · WELCOME10</span><span>−$10.00</span></div>
+                  <div class="row total" data-spot="total"><span>Total</span><span>$84.00</span></div>
+                  <div class="pay-wrap" data-spot="pay"><span class="pay-btn">Place order · $84.00</span></div>
+                  <p class="secure">🔒 Secure checkout</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 2: Dashboard -->
+            <div class="scene scene-dash" data-scene="dashboard" data-title="Analytics · Weekly overview">
+              <div class="db-side" aria-hidden="true">
+                <span class="db-logo"></span><i class="on"></i><i></i><i></i><i></i>
+              </div>
+              <div class="db-main">
+                <div class="db-head"><h4>Weekly overview</h4><span class="db-range">Nov 16 – Nov 22</span></div>
+                <div class="kpis">
+                  <div class="kpi" data-spot="kpi"><small>Revenue</small><b>$48.2k</b><span class="up">▲ 12%</span></div>
+                  <div class="kpi" data-spot="kpi"><small>Orders</small><b>1,284</b><span class="up">▲ 4%</span></div>
+                  <div class="kpi" data-spot="nan"><small>Conversion</small><b>NaN%</b><span class="flat">—</span></div>
+                  <div class="kpi" data-spot="kpi"><small>Avg. order</small><b>$37.54</b><span class="up">▲ 2%</span></div>
+                </div>
+                <div class="chart" data-spot="chart">
+                  <div class="chart-head">
+                    <b>Revenue by day</b>
+                    <span class="legend" data-spot="legend">
+                      <span><i class="sw sw-gray"></i>This week</span>
+                      <span><i class="sw sw-blue"></i>Last week</span>
+                    </span>
+                  </div>
+                  <div class="plot">
+                  <svg class="chart-svg" viewBox="0 0 560 200" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" stop-color="#1a73e8" stop-opacity=".22" />
+                        <stop offset="1" stop-color="#1a73e8" stop-opacity="0" />
+                      </linearGradient>
+                    </defs>
+                    <g stroke="#e8eaed" stroke-width="1">
+                      <line x1="0" y1="40" x2="560" y2="40" /><line x1="0" y1="90" x2="560" y2="90" /><line x1="0" y1="140" x2="560" y2="140" /><line x1="0" y1="190" x2="560" y2="190" />
+                    </g>
+                    <polyline fill="none" stroke="#bdc1c6" stroke-width="2.5" stroke-dasharray="6 6" points="20,120 105,112 190,104 275,110 360,92 445,84 540,96" />
+                    <path fill="url(#area)" d="M20,100 L105,86 L190,74 L275,188 L360,62 L445,48 L540,58 L540,190 L20,190 Z" />
+                    <polyline fill="none" stroke="#1a73e8" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" points="20,100 105,86 190,74 275,188 360,62 445,48 540,58" />
+                    <g fill="#fff" stroke="#1a73e8" stroke-width="3">
+                      <circle cx="20" cy="100" r="5" /><circle cx="105" cy="86" r="5" /><circle cx="190" cy="74" r="5" /><circle cx="360" cy="62" r="5" /><circle cx="445" cy="48" r="5" /><circle cx="540" cy="58" r="5" />
+                    </g>
+                    <circle cx="275" cy="188" r="5" fill="#fff" stroke="#ea4335" stroke-width="3" />
+                  </svg>
+                  <span class="dip-hit" data-spot="dip"></span>
+                  </div>
+                  <div class="chart-x"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 3: Editor -->
+            <div class="scene scene-editor" data-scene="editor" data-title="cart.ts · storefront">
+              <div class="ed-tree" data-spot="tree">
+                <small>EXPLORER</small>
+                <span class="dir">▾ src</span>
+                <span class="file">api.ts</span>
+                <span class="file on">cart.ts <i class="dirty"></i></span>
+                <span class="file">main.ts</span>
+                <span class="file">utils.ts</span>
+                <span class="dir">▸ public</span>
+                <span class="file plain">package.json</span>
+              </div>
+              <div class="ed-main">
+                <div class="ed-tabs"><span class="tab on">cart.ts <i class="dirty"></i></span><span class="tab">api.ts</span></div>
+                <pre class="ed-code"><span class="ln" data-spot="import"><em>1</em><k>import</k> { fetchCart } <k>from</k> <s>"./api"</s>;</span>
+<span class="ln"><em>2</em></span>
+<span class="ln"><em>3</em><k>export async function</k> <f>renderCart</f>(userId: <t>string</t>) {</span>
+<span class="ln"><em>4</em>  <k>const</k> cart = <k>await</k> <f>fetchCart</f>(userId);</span>
+<span class="ln err" data-spot="squiggle"><em>5</em>  <k>const</k> rows = <u>cart.items</u>.<f>map</f>((item) =&gt; (</span>
+<span class="ln"><em>6</em>    <s>`&lt;li&gt;${item.name} × ${item.qty}&lt;/li&gt;`</s></span>
+<span class="ln"><em>7</em>  ));</span>
+<span class="ln"><em>8</em>  <k>return</k> <s>`&lt;ul&gt;${rows.join("")}&lt;/ul&gt;`</s>;</span>
+<span class="ln"><em>9</em>}</span></pre>
+                <div class="ed-term" data-spot="terminal">
+                  <div class="term-tabs"><span class="on">TERMINAL</span><span>PROBLEMS <b>1</b></span></div>
+                  <code><span class="dim">$</span> npm run dev
+<span class="dim">  ➜ Local: http://localhost:5173/</span>
+<span class="red">✖ TypeError: Cannot read properties of undefined (reading 'map')</span>
+<span class="dim">    at renderCart (src/cart.ts:5:30)</span></code>
+                </div>
+              </div>
+            </div>
+
+            <!-- Overlay (interaction layer) -->
+            <div class="overlay" id="overlay" aria-hidden="true">
+              <div class="ov-dim"></div>
+              <div class="ov-sel" id="sel"><span class="ov-dims" id="dims"></span><i></i><i></i><i></i><i></i></div>
+              <div class="ov-reticle" id="reticle"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="16" /><path d="M32 4v12M32 48v12M4 32h12M48 32h12" /><circle class="dot" cx="32" cy="32" r="3" /></svg></div>
+              <div class="ov-banner" id="banner"></div>
+              <form class="ov-note" id="note" autocomplete="off">
+                <input id="noteInput" type="text" maxlength="80" placeholder="Add a note (optional)" aria-label="Note" />
+                <button type="submit" class="btn btn-filled btn-sm">Beam it <kbd>⏎</kbd></button>
+              </form>
+              <div class="ov-flash" id="flash"></div>
+            </div>
+
+            <!-- Idle call-to-action -->
+            <button class="start" id="startBtn" type="button">
+              <span class="start-ico"><svg class="ico" aria-hidden="true"><use href="#i-reticle" /></svg></span>
+              <span class="start-label" id="startLabel">Start pointing</span>
+              <span class="keys" id="startKeys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- ---------- Pretend Antigravity chat ---------- -->
+        <aside class="chat" aria-label="Pretend Antigravity conversation">
+          <div class="chat-head">
+            <span class="agent-ava"><svg class="ico" aria-hidden="true"><use href="#i-spark" /></svg></span>
+            <span><b>Antigravity</b><small>Agent · Spotbeam enabled</small></span>
+          </div>
+          <div class="chat-log" id="log" aria-live="polite"></div>
+          <div class="composer">
+            <div class="chip-tray" id="tray"></div>
+            <form class="compose-row" id="compose">
+              <input id="prompt" type="text" placeholder="Ask anything…" aria-label="Message" autocomplete="off" />
+              <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled><svg class="ico"><use href="#i-send" /></svg></button>
+            </form>
+          </div>
+        </aside>
+      </div>
+
+      <ol class="stepper reveal" id="stepper">
+        <li class="is-active"><span>1</span>Pick a tool</li>
+        <li><span>2</span>Click a spot or drag a box</li>
+        <li><span>3</span>Ask your question</li>
+      </ol>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section class="how" id="how" aria-labelledby="how-title">
+      <div class="section-head reveal">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-title">Three steps. No screenshots folder.</h2>
+      </div>
+      <div class="cards">
+        <article class="card reveal">
+          <div class="illo illo-keys" aria-hidden="true">
+            <span class="cap">Ctrl</span><span class="plus">+</span><span class="cap">Alt</span><span class="plus">+</span><span class="cap cap-a">A</span>
+          </div>
+          <h3>Press a hotkey</h3>
+          <p>From any app. Spotbeam sits quietly in the background until you need it.</p>
+        </article>
+        <article class="card reveal">
+          <div class="illo illo-point" aria-hidden="true">
+            <div class="mini-win"><i></i><i></i><i></i><span class="mini-box"></span><span class="mini-cursor"></span></div>
+          </div>
+          <h3>Point or drag</h3>
+          <p>Click a spot or draw a box, and add a note if you like. You get a zoomed-in close-up plus the full context around it.</p>
+        </article>
+        <article class="card reveal">
+          <div class="illo illo-chat" aria-hidden="true">
+            <div class="mini-chat">
+              <span class="mini-chip"><svg><use href="#i-reticle" /></svg>spotbeam</span>
+              <span class="mini-input">Why is this broken?<i></i></span>
+            </div>
+          </div>
+          <h3>Just ask</h3>
+          <p>Switch back to Antigravity. Your capture is already attached to the next message.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ Get it ============ -->
+    <section class="get reveal" aria-labelledby="get-title">
+      <div class="get-inner">
+        <h2 id="get-title">Bring Spotbeam to your desktop.</h2>
+        <p>Free and open source. One command to install.</p>
+        <div class="cmd">
+          <code id="cmd">curl -fsSL https://raw.githubusercontent.com/separatedolphin/spotbeam/main/install.sh | sh</code>
+          <button class="copy" id="copyBtn" type="button" aria-label="Copy install command"><svg class="ico"><use href="#i-copy" /></svg></button>
+        </div>
+        <div class="get-cta">
+          <a class="btn btn-filled" href="https://github.com/separatedolphin/spotbeam" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-github" /></svg> View on GitHub</a>
+        </div>
+        <p class="fine">Linux · Wayland &amp; X11 · Requires Antigravity · MIT licensed</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span class="brand brand-sm"><svg class="brand-mark" aria-hidden="true"><use href="#i-mark" /></svg>Spotbeam</span>
+    <span>Made by Separate Dolphin · <a href="https://github.com/separatedolphin/spotbeam/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a></span>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

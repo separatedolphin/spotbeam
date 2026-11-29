@@ -6,3 +6,4 @@ artifacts
 dist
 stage
 deb-root
+site
