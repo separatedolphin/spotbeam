@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Separate Dolphin</title>
+  <link rel="icon" type="image/svg+xml" href="assets/dolphin-mark.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --bg: #090d16;
+      --bg-card: #131c2e;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --brand: #38bdf8;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --bg-card: #ffffff;
+        --border: rgba(15, 23, 42, 0.1);
+        --text: #0f172a;
+        --text-muted: #475569;
+        --brand: #0284c7;
+      }
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+    }
+    a { color: var(--brand); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 40px 24px 64px;
+    }
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px 30px;
+    }
+    h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.02em; }
+    .updated { margin: 0 0 24px; font-size: 13.5px; color: var(--text-muted); }
+    h2 { margin: 24px 0 8px; font-size: 18px; }
+    p, li { color: var(--text-muted); font-size: 15px; }
+    ul { padding-left: 20px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a class="back" href="./">← Back to Separate Dolphin</a>
+    <article class="card">
+      <h1>Privacy Policy</h1>
+      <p class="updated">Separate Dolphin · Effective November 2026</p>
+
+      <p>
+        Spotbeam is designed to run <strong>100% locally</strong> on your machine. Separate Dolphin does not operate backend servers that receive, store, or process your screenshots, prompts, or personal data.
+      </p>
+
+      <h2>What stays on your machine</h2>
+      <ul>
+        <li>Screen captures are saved locally in <code>~/.cache/spotbeam</code> (automatically pruned as new captures are taken, and removable anytime with <code>spotbeam clear --delete</code>).</li>
+        <li>Configuration and hotkey preferences are stored locally in <code>~/.config/spotbeam/config.toml</code>.</li>
+        <li>When you attach a capture to an Antigravity conversation (via hotkey, side panel, or slash command), Spotbeam passes that image directly to your local Antigravity client over stdio.</li>
+      </ul>
+
+      <h2>What Separate Dolphin collects</h2>
+      <ul>
+        <li><strong>No telemetry or analytics</strong> inside the Spotbeam binary or plugin.</li>
+        <li><strong>No user accounts</strong> or sign-ins required.</li>
+        <li><strong>Network requests</strong> occur only during installation or first-run binary bootstrap to fetch signed/checksummed release binaries from GitHub Releases.</li>
+      </ul>
+
+      <h2>Contact &amp; Support</h2>
+      <p>
+        Questions or security reports can be submitted via
+        <a href="https://github.com/separatedolphin/spotbeam/issues">github.com/separatedolphin/spotbeam/issues</a>.
+      </p>
+    </article>
+  </div>
+</body>
+</html>

@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Separate Dolphin — Spotbeam for Antigravity</title>
+  <meta name="description" content="Separate Dolphin builds fast, local-first developer tools. Spotlight any spot on your screen and beam it straight into Antigravity with Spotbeam." />
+  <link rel="icon" type="image/svg+xml" href="assets/dolphin-mark.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      --bg: #090d16;
+      --bg-elev: #111827;
+      --bg-card: #131c2e;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --brand: #38bdf8;
+      --brand-deep: #2563eb;
+      --coral: #ef4444;
+      --coral-soft: rgba(239, 68, 68, 0.14);
+      --ok: #22c55e;
+      --radius: 14px;
+      --max: 1080px;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --bg: #f8fafc;
+        --bg-elev: #ffffff;
+        --bg-card: #ffffff;
+        --border: rgba(15, 23, 42, 0.1);
+        --border-strong: rgba(15, 23, 42, 0.18);
+        --text: #0f172a;
+        --text-muted: #475569;
+        --brand: #0284c7;
+        --brand-deep: #1d4ed8;
+      }
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--brand); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      width: 100%;
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 66px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 14px;
+    }
+    .nav-links a { color: var(--text-muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); border-color: var(--brand); }
+
+    .btn-primary {
+      background: var(--coral);
+      border-color: var(--coral);
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #ffffff;
+    }
+
+    .btn-sm { padding: 7px 13px; font-size: 13px; border-radius: 8px; }
+
+    /* Hero */
+    .hero {
+      padding: 76px 0 64px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-glow {
+      position: absolute;
+      inset: -120px auto auto 50%;
+      transform: translateX(-50%);
+      width: 780px;
+      height: 420px;
+      background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.14), rgba(239, 68, 68, 0.08) 48%, transparent 72%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .hero-grid {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 44px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      color: var(--text-muted);
+      margin-bottom: 18px;
+    }
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--coral);
+    }
+
+    h1 {
+      margin: 0 0 16px;
+      font-size: clamp(32px, 4.4vw, 48px);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+    }
+
+    .lead {
+      margin: 0 0 26px;
+      font-size: 17px;
+      color: var(--text-muted);
+      max-width: 540px;
+    }
+
+    .install-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px 10px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      margin-bottom: 18px;
+      max-width: 580px;
+    }
+
+    .install-box code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      color: var(--text);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .platform-note {
+      margin-top: 12px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Visual mockup card */
+    .mockup {
+      border-radius: 16px;
+      border: 1px solid var(--border-strong);
+      background: #0d1321;
+      color: #e2e8f0;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+    }
+
+    .mockup-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    .dots { display: flex; gap: 6px; }
+    .dots span { width: 10px; height: 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.25); }
+
+    .mockup-screen {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .spotlight-preview {
+      position: relative;
+      border-radius: 10px;
+      padding: 18px;
+      background: linear-gradient(135deg, #162033, #0f172a);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .mock-ui-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+    .mock-line {
+      height: 10px;
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.18);
+    }
+    .mock-line.short { width: 58%; }
+    .mock-line.mid { width: 82%; }
+
+    .reticle-box {
+      position: relative;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 2px solid var(--coral);
+      background: rgba(239, 68, 68, 0.12);
+      font-size: 12px;
+      font-weight: 600;
+      color: #fecaca;
+      white-space: nowrap;
+      box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.08);
+    }
+
+    .composer-mock {
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: #111827;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .chip-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .composer-prompt {
+      font-size: 13.5px;
+      color: #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .send-pill {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      background: #3b82f6;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    /* Sections */
+    section { padding: 56px 0; }
+    .section-border { border-top: 1px solid var(--border); }
+
+    .section-header {
+      margin-bottom: 30px;
+      max-width: 640px;
+    }
+    .section-header h2 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      letter-spacing: -0.025em;
+    }
+    .section-header p {
+      margin: 0;
+      color: var(--text-muted);
+    }
+
+    .product-banner {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .product-banner img {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      padding: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      padding: 22px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 16.5px;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--text-muted);
+    }
+
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--coral-soft);
+      color: var(--coral);
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+
+    kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      color: var(--text);
+    }
+
+    .about-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .list-clean {
+      list-style: none;
+      margin: 12px 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14.5px;
+      color: var(--text-muted);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .footer-links a { color: var(--text-muted); }
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 860px) {
+      .hero-grid, .grid-2, .grid-3, .about-grid {
+        grid-template-columns: 1fr;
+      }
+      .nav-links a:not(.btn) { display: none; }
+      .hero { padding: 48px 0 40px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="./">
+        <img src="assets/dolphin-mark.svg" alt="Separate Dolphin" />
+        <span>Separate Dolphin</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#spotbeam">Spotbeam</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#about">About</a>
+        <a href="privacy.html">Privacy</a>
+        <a class="btn btn-sm" href="https://github.com/separatedolphin/spotbeam">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot"></span>
+            <span>Separate Dolphin · Antigravity Plugin</span>
+          </div>
+          <h1>Spotlight any spot on your screen and beam it into Antigravity.</h1>
+          <p class="lead">
+            <strong>Spotbeam</strong> gives Antigravity instant visual context — with global capture hotkeys, a Point &amp; Highlight overlay, a live chat-box context chip, and <code>/capture</code> &amp; <code>/point</code> slash commands.
+          </p>
+
+          <div class="install-box">
+            <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/separatedolphin/spotbeam/main/install.sh | sh</code>
+            <button class="btn btn-sm" id="copy-btn" type="button">Copy</button>
+          </div>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/separatedolphin/spotbeam/releases/latest">Download v0.2.0</a>
+            <a class="btn" href="https://github.com/separatedolphin/spotbeam">View on GitHub</a>
+          </div>
+          <p class="platform-note">
+            Linux (Wayland &amp; X11 · x86_64 &amp; arm64) · MIT Licensed ·
+            <a href="https://github.com/separatedolphin/spotbeam/issues/3">macOS &amp; Windows roadmap</a>
+          </p>
+        </div>
+
+        <div class="mockup" aria-label="Spotbeam preview in Antigravity">
+          <div class="mockup-bar">
+            <div class="dots"><span></span><span></span><span></span></div>
+            <span>Antigravity · Spotbeam</span>
+          </div>
+          <div class="mockup-screen">
+            <div class="spotlight-preview">
+              <div class="mock-ui-lines">
+                <div class="mock-line short"></div>
+                <div class="mock-line mid"></div>
+                <div class="mock-line"></div>
+              </div>
+              <div class="reticle-box">🎯 Pointed area + note</div>
+            </div>
+            <div class="composer-mock">
+              <div class="chip-row">
+                <span>Attached context:</span>
+                <span class="chip">🎯 spotbeam</span>
+              </div>
+              <div class="composer-prompt">
+                <span>Why is this button misaligned?</span>
+                <span class="send-pill">→</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="spotbeam" class="section-border">
+      <div class="container">
+        <div class="product-banner">
+          <img src="assets/spotbeam-logo.svg" alt="Spotbeam icon" />
+          <div class="section-header" style="margin: 0;">
+            <h2>Built for visual debugging in Antigravity</h2>
+            <p>Stop describing where on screen to look. Point once and ask.</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>Point &amp; Highlight Overlay</h3>
+            <p>
+              Press <kbd>Ctrl+Alt+A</kbd> to click a spot or drag a box with an optional note. Spotbeam sends Antigravity both a zoomed detail crop and an annotated full-context view.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Live Chat-Box Context Indicator</h3>
+            <p>
+              Open <strong>Overview → Plugins → Spotbeam</strong> to see a live <strong>🎯 spotbeam</strong> chip above your composer whenever a capture is queued, plus thumbnails and dismiss controls.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Chat Slash Commands</h3>
+            <p>
+              Type <code>/capture</code> (or <code>/capture full</code>) or <code>/point</code> straight in the Antigravity chat box, or press <kbd>Ctrl+Alt+S</kbd> from any window on your desktop.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Local-First &amp; Private</h3>
+            <p>
+              Runs 100% on your machine with zero cloud accounts, zero telemetry, and configurable shortcuts stored in <code>~/.config/spotbeam/config.toml</code>.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="section-border">
+      <div class="container">
+        <div class="section-header">
+          <h2>Three steps to visual context</h2>
+          <p>Zero copy-pasting, zero manual file uploads.</p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="step-num">1</div>
+            <h3>Install in one command</h3>
+            <p>Run the single-command installer (or install the <code>.deb</code> package). Antigravity discovers Spotbeam immediately with no restart.</p>
+          </div>
+          <div class="card">
+            <div class="step-num">2</div>
+            <h3>Capture or point</h3>
+            <p>Hit <kbd>Ctrl+Alt+S</kbd>, <kbd>Ctrl+Alt+A</kbd>, or type <code>/capture</code> or <code>/point</code> in chat to highlight the exact UI element or error.</p>
+          </div>
+          <div class="card">
+            <div class="step-num">3</div>
+            <h3>Ask Antigravity</h3>
+            <p>The <strong>🎯 spotbeam</strong> chip confirms context is attached. Send your question and Antigravity inspects the capture right away.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="about" class="section-border">
+      <div class="container about-grid">
+        <div class="card">
+          <h3>About Separate Dolphin</h3>
+          <p>
+            <strong>Separate Dolphin</strong> is an independent developer tools studio crafting lightweight, local-first desktop utilities and AI workflow plugins. We focus on removing friction between what you see on screen and the tools you work with every day.
+          </p>
+        </div>
+        <div class="card" id="support">
+          <h3>Support &amp; Privacy</h3>
+          <ul class="list-clean">
+            <li>🐞 <a href="https://github.com/separatedolphin/spotbeam/issues">Report a bug or request a feature</a></li>
+            <li>📦 <a href="https://github.com/separatedolphin/spotbeam/releases">Release notes &amp; downloads</a></li>
+            <li>🔒 <a href="privacy.html">Privacy policy (100% local, no tracking)</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>© 2026 Separate Dolphin · Open source under the MIT License</span>
+      <div class="footer-links">
+        <a href="https://github.com/separatedolphin/spotbeam">GitHub</a>
+        <a href="https://github.com/separatedolphin/spotbeam/releases">Releases</a>
+        <a href="https://github.com/separatedolphin/spotbeam/issues">Issues</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const btn = document.getElementById('copy-btn');
+    const cmd = document.getElementById('install-cmd').textContent.trim();
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(cmd);
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+      } catch {
+        btn.textContent = 'Select & copy';
+      }
+    });
+  </script>
+</body>
+</html>
