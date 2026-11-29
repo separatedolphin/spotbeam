@@ -212,6 +212,7 @@ spotbeam hook
 - [ ] KDE Plasma shortcut registration (`kwriteconfig6` / `kglobalaccel`)
 - [ ] macOS (`ScreenCaptureKit`) and Windows (`Windows.Graphics.Capture`) backends
 - [ ] Multi-point / freehand callout annotations in the overlay
+- [ ] Manage recent captures (delete individual captures or clear capture history) directly from the Spotbeam plugin UI
 
 ## Contributing
 
