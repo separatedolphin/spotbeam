@@ -527,6 +527,132 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         cap_id_2
     );
 
+    // Delete individual pending capture via app_dismiss_pending(delete_files: true)
+    let delete_pending_resp = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 13,
+        "method": "tools/call",
+        "params": {
+            "name": "app_dismiss_pending",
+            "arguments": { "capture_id": cap_id_2, "delete_files": true }
+        }
+    }))
+    .unwrap();
+    assert_eq!(delete_pending_resp["result"]["isError"], false);
+    assert_eq!(
+        delete_pending_resp["result"]["structuredContent"]["pending_count"],
+        0
+    );
+    assert!(!primary2.exists());
+    let recent_after_del1 = delete_pending_resp["result"]["structuredContent"]["recent"]
+        .as_array()
+        .unwrap();
+    assert!(!recent_after_del1.iter().any(|c| c["id"] == cap_id_2));
+
+    // Delete individual non-pending (recent) capture with context image
+    let delete_recent_resp = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 14,
+        "method": "tools/call",
+        "params": {
+            "name": "app_dismiss_pending",
+            "arguments": { "capture_id": cap_id, "delete_files": true }
+        }
+    }))
+    .unwrap();
+    assert_eq!(delete_recent_resp["result"]["isError"], false);
+    assert_eq!(
+        delete_recent_resp["result"]["structuredContent"]["pending_count"],
+        0
+    );
+    assert!(delete_recent_resp["result"]["structuredContent"]["recent"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!primary.exists());
+    assert!(!ctx.exists());
+
+    // Seed two more captures (one pending, one non-pending) and clear all history
+    let cap_id_3 = generate_capture_id();
+    let (primary3, _) = allocate_capture_paths(&cap_id_3).unwrap();
+    create_sample_png(&primary3, 200, 150);
+    add_capture(
+        CaptureRecord {
+            id: cap_id_3.clone(),
+            created_at: unix_now_f64(),
+            created_iso: local_iso_now(),
+            mode: "screen".into(),
+            source: "hotkey".into(),
+            image_path: primary3.to_string_lossy().to_string(),
+            width: 200,
+            height: 150,
+            context_image_path: None,
+            context_width: None,
+            context_height: None,
+            point: None,
+            selected_box: None,
+            note: String::new(),
+            auto_attach: true,
+            auto_attach_consumed: false,
+            queued_at: None,
+            consumed_by_conversation: None,
+            viewed_count: 0,
+        },
+        30,
+    )
+    .unwrap();
+
+    let cap_id_4 = generate_capture_id();
+    let (primary4, _) = allocate_capture_paths(&cap_id_4).unwrap();
+    create_sample_png(&primary4, 200, 150);
+    add_capture(
+        CaptureRecord {
+            id: cap_id_4.clone(),
+            created_at: unix_now_f64(),
+            created_iso: local_iso_now(),
+            mode: "interactive".into(),
+            source: "cli".into(),
+            image_path: primary4.to_string_lossy().to_string(),
+            width: 200,
+            height: 150,
+            context_image_path: None,
+            context_width: None,
+            context_height: None,
+            point: None,
+            selected_box: None,
+            note: String::new(),
+            auto_attach: false,
+            auto_attach_consumed: true,
+            queued_at: None,
+            consumed_by_conversation: None,
+            viewed_count: 1,
+        },
+        30,
+    )
+    .unwrap();
+
+    let clear_all_resp = rpc(json!({
+        "jsonrpc": "2.0",
+        "id": 15,
+        "method": "tools/call",
+        "params": {
+            "name": "app_dismiss_pending",
+            "arguments": { "delete_files": true }
+        }
+    }))
+    .unwrap();
+    assert_eq!(clear_all_resp["result"]["isError"], false);
+    assert_eq!(
+        clear_all_resp["result"]["structuredContent"]["pending_count"],
+        0
+    );
+    assert!(clear_all_resp["result"]["structuredContent"]["recent"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!primary3.exists());
+    assert!(!primary4.exists());
+
     drop(stdin);
     let status = mcp.wait().unwrap();
     assert!(status.success());
@@ -570,5 +696,5 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         fs::read_to_string(repo_plugin_dir.join("scripts/spotbeam-launcher.sh")).unwrap();
     assert!(launcher.contains(&format!("PLUGIN_VERSION=\"{}\"", env!("CARGO_PKG_VERSION"))));
 
-    assert_eq!(clear_captures(true).unwrap(), 2);
+    assert_eq!(clear_captures(true).unwrap(), 0);
 }

@@ -258,17 +258,18 @@ fn tools_schema() -> Value {
         },
         {
             "name": "app_dismiss_pending",
-            "description": "Spotbeam MCP App helper: dismiss one or all pending captures from the auto-attach queue and return the updated context state.",
+            "description": "Spotbeam MCP App helper: dismiss pending captures from the auto-attach queue or permanently delete one or all captures from disk, and return the updated context state.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "capture_id": {
                         "type": "string",
-                        "description": "Optional specific capture ID to dismiss; omit to clear all pending captures."
+                        "description": "Optional specific capture ID to dismiss or delete; omit to clear all pending captures (or all history when delete_files is true)."
                     },
                     "delete_files": {
                         "type": "boolean",
-                        "default": false
+                        "default": false,
+                        "description": "When true, also remove the capture image files from disk and delete the record(s) from state.json."
                     }
                 },
                 "additionalProperties": false
@@ -817,8 +818,9 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i32, String)> {
             let dismissed = dismiss_capture(cap_id, delete_files)
                 .map_err(|e| (-32603, format!("Store error: {e}")))?;
             let (_, structured) = build_context_state_response(&cfg, true, 8)?;
+            let verb = if delete_files { "Deleted" } else { "Dismissed" };
             Ok(json!({
-                "content": [{ "type": "text", "text": format!("Dismissed {dismissed} capture(s).") }],
+                "content": [{ "type": "text", "text": format!("{verb} {dismissed} capture(s).") }],
                 "structuredContent": structured,
                 "isError": false
             }))

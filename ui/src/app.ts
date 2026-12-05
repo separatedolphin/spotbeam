@@ -65,6 +65,8 @@ let pollTimer: number | null = null;
 let consecutiveErrors = 0;
 let canUpdateModelContext = false;
 let canCallServerTools = false;
+let confirmClearHistory = false;
+let clearHistoryBusy = false;
 
 const elHotkeysHint = document.getElementById('hotkeys-hint')!;
 const elBanner = document.getElementById('status-banner')!;
@@ -85,6 +87,10 @@ const elPendingSection = document.getElementById('pending-section')!;
 const elPendingCount = document.getElementById('pending-count-badge')!;
 const elPendingList = document.getElementById('pending-list')!;
 const elRecentCount = document.getElementById('recent-count-badge')!;
+const elBtnClearHistory = document.getElementById('btn-clear-history') as HTMLButtonElement;
+const elClearHistoryConfirm = document.getElementById('clear-history-confirm')!;
+const elBtnConfirmClearHistory = document.getElementById('btn-confirm-clear-history') as HTMLButtonElement;
+const elBtnCancelClearHistory = document.getElementById('btn-cancel-clear-history') as HTMLButtonElement;
 const elRecentList = document.getElementById('recent-list')!;
 const elEmptyState = document.getElementById('empty-state')!;
 
@@ -263,19 +269,47 @@ function buildCaptureCard(item: CaptureItem, isPendingSection: boolean): HTMLEle
   actions.className = 'card-actions';
 
   if (isPendingSection) {
-    const btnDismiss = document.createElement('button');
-    btnDismiss.type = 'button';
-    btnDismiss.className = 'btn btn-danger-ghost btn-sm';
-    btnDismiss.textContent = 'Dismiss';
-    btnDismiss.addEventListener('click', () => void handleDismiss(item.id));
-    actions.appendChild(btnDismiss);
+    if (canCallServerTools) {
+      const btnDismiss = document.createElement('button');
+      btnDismiss.type = 'button';
+      btnDismiss.className = 'btn btn-ghost btn-sm';
+      btnDismiss.textContent = 'Dismiss';
+      btnDismiss.title = 'Remove from chat box queue (keep in recent captures)';
+      btnDismiss.addEventListener('click', () => {
+        btnDismiss.disabled = true;
+        void handleDismiss(item.id).finally(() => {
+          btnDismiss.disabled = false;
+        });
+      });
+      actions.appendChild(btnDismiss);
+    }
   } else if (canCallServerTools) {
     const btnAttach = document.createElement('button');
     btnAttach.type = 'button';
     btnAttach.className = 'btn btn-ghost btn-sm';
     btnAttach.textContent = 'Attach to chat box';
-    btnAttach.addEventListener('click', () => void handleRequeue(item.id));
+    btnAttach.addEventListener('click', () => {
+      btnAttach.disabled = true;
+      void handleRequeue(item.id).finally(() => {
+        btnAttach.disabled = false;
+      });
+    });
     actions.appendChild(btnAttach);
+  }
+
+  if (canCallServerTools) {
+    const btnDelete = document.createElement('button');
+    btnDelete.type = 'button';
+    btnDelete.className = 'btn btn-danger-ghost btn-sm';
+    btnDelete.textContent = 'Delete';
+    btnDelete.title = 'Delete capture from disk';
+    btnDelete.addEventListener('click', () => {
+      btnDelete.disabled = true;
+      void handleDeleteCapture(item.id).finally(() => {
+        btnDelete.disabled = false;
+      });
+    });
+    actions.appendChild(btnDelete);
   }
 
   if (actions.childElementCount > 0) {
@@ -315,7 +349,16 @@ function renderLists(): void {
     elRecentList.appendChild(buildCaptureCard(item, false));
   }
 
-  elEmptyState.hidden = currentState.pending.length > 0 || history.length > 0;
+  const hasAnyCaptures = currentState.pending.length > 0 || history.length > 0;
+  if (!hasAnyCaptures) {
+    confirmClearHistory = false;
+  }
+  elBtnClearHistory.hidden = !canCallServerTools || !hasAnyCaptures || confirmClearHistory;
+  elClearHistoryConfirm.hidden = !canCallServerTools || !hasAnyCaptures || !confirmClearHistory;
+  elBtnConfirmClearHistory.disabled = clearHistoryBusy;
+  elBtnCancelClearHistory.disabled = clearHistoryBusy;
+
+  elEmptyState.hidden = hasAnyCaptures;
   renderBanner();
 }
 
@@ -378,15 +421,26 @@ function scheduleNextPoll(): void {
   }, delay);
 }
 
-async function handleDismiss(captureId?: string): Promise<void> {
-  if (!canCallServerTools) return;
+async function dismissOrDeleteCapture(
+  captureId: string | undefined,
+  deleteFiles: boolean,
+  errorPrefix: string,
+): Promise<boolean> {
+  if (!canCallServerTools) return false;
   try {
     const args: Record<string, unknown> = {};
     if (captureId) args.capture_id = captureId;
+    if (deleteFiles) args.delete_files = true;
     const res = await app.callServerTool({
       name: 'app_dismiss_pending',
       arguments: args,
     });
+    if (res.isError) {
+      const errText =
+        (res.content?.find((b: any) => b.type === 'text') as any)?.text || errorPrefix;
+      showError(errText);
+      return false;
+    }
     const sc = res.structuredContent as unknown as ContextStatePayload | undefined;
     if (sc) {
       await applyPayload(sc);
@@ -394,8 +448,33 @@ async function handleDismiss(captureId?: string): Promise<void> {
       await pollOnce(true);
     }
     await syncChatContext(true);
+    return true;
   } catch (err) {
-    showError(`Failed to dismiss capture: ${String(err)}`);
+    showError(`${errorPrefix}: ${String(err)}`);
+    return false;
+  }
+}
+
+async function handleDismiss(captureId?: string): Promise<void> {
+  await dismissOrDeleteCapture(captureId, false, 'Failed to dismiss capture');
+}
+
+async function handleDeleteCapture(captureId: string): Promise<void> {
+  await dismissOrDeleteCapture(captureId, true, 'Failed to delete capture');
+}
+
+async function handleClearHistory(): Promise<void> {
+  if (!canCallServerTools || clearHistoryBusy) return;
+  clearHistoryBusy = true;
+  renderLists();
+  try {
+    const ok = await dismissOrDeleteCapture(undefined, true, 'Failed to clear history');
+    if (ok) {
+      confirmClearHistory = false;
+    }
+  } finally {
+    clearHistoryBusy = false;
+    renderLists();
   }
 }
 
@@ -467,6 +546,20 @@ elBtnResync.addEventListener('click', () => {
 
 elBtnClearPending.addEventListener('click', () => {
   void handleDismiss(undefined);
+});
+
+elBtnClearHistory.addEventListener('click', () => {
+  confirmClearHistory = true;
+  renderLists();
+});
+
+elBtnCancelClearHistory.addEventListener('click', () => {
+  confirmClearHistory = false;
+  renderLists();
+});
+
+elBtnConfirmClearHistory.addEventListener('click', () => {
+  void handleClearHistory();
 });
 
 elBtnRefresh.addEventListener('click', () => {

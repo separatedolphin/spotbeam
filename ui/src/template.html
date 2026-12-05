@@ -76,8 +76,18 @@
 
       <section id="recent-section" class="section">
         <div class="section-head">
-          <h2>Recent Captures</h2>
-          <span class="count-badge" id="recent-count-badge">0</span>
+          <div class="section-title-group">
+            <h2>Recent Captures</h2>
+            <span class="count-badge" id="recent-count-badge">0</span>
+          </div>
+          <button class="btn btn-danger-ghost btn-sm" id="btn-clear-history" type="button" hidden>Clear all history</button>
+        </div>
+        <div id="clear-history-confirm" class="confirm-bar" hidden>
+          <span class="confirm-copy">Delete all cached captures from disk?</span>
+          <div class="confirm-actions">
+            <button class="btn btn-danger btn-sm" id="btn-confirm-clear-history" type="button">Delete all</button>
+            <button class="btn btn-ghost btn-sm" id="btn-cancel-clear-history" type="button">Cancel</button>
+          </div>
         </div>
         <div id="recent-list" class="card-list"></div>
         <div id="empty-state" class="empty-state" hidden>
