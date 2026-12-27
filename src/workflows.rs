@@ -5,13 +5,16 @@ use std::fs;
 use tempfile::TempDir;
 
 use crate::config::AppConfig;
-use crate::imaging::{get_image_size, prepare_box_capture, prepare_point_capture};
+use crate::imaging::{
+    get_image_size, prepare_annotated_capture, prepare_box_capture, prepare_point_capture,
+    AnnotationSet,
+};
 use crate::notify::send_notification;
 use crate::overlay::{run_point_overlay, SelectionMode};
 use crate::portal::{capture_screenshot, CaptureError};
 use crate::store::{
-    add_capture, allocate_capture_paths, generate_capture_id, local_iso_now, unix_now_f64, BoxRect,
-    CaptureRecord, PointCoords,
+    add_capture, allocate_capture_paths, generate_capture_id, local_iso_now, unix_now_f64,
+    ArrowAnnotation, BoxRect, CaptureRecord, FreehandStroke, NumberedPoint, PointCoords,
 };
 
 pub fn run_capture_workflow(
@@ -44,6 +47,9 @@ pub fn run_capture_workflow(
         context_height: None,
         point: None,
         selected_box: None,
+        points: Vec::new(),
+        arrows: Vec::new(),
+        freehand_strokes: Vec::new(),
         note: note.trim().to_string(),
         auto_attach,
         auto_attach_consumed: false,
@@ -100,6 +106,95 @@ pub fn run_point_workflow(
     let created_iso = local_iso_now();
 
     let (rec, notif_body) = match (selection.mode, selection.point, selection.selected_box) {
+        (SelectionMode::Annotated, _, sel_box) => {
+            let numbered_points: Vec<NumberedPoint> = selection
+                .points
+                .iter()
+                .enumerate()
+                .map(|(i, &(x, y))| NumberedPoint {
+                    index: (i + 1) as u32,
+                    x,
+                    y,
+                })
+                .collect();
+            let arrows: Vec<ArrowAnnotation> = selection
+                .arrows
+                .iter()
+                .map(|&(x1, y1, x2, y2)| ArrowAnnotation { x1, y1, x2, y2 })
+                .collect();
+            let freehand_strokes: Vec<FreehandStroke> = selection
+                .freehand_strokes
+                .iter()
+                .map(|pts| FreehandStroke {
+                    points: pts.iter().map(|&(x, y)| PointCoords { x, y }).collect(),
+                })
+                .collect();
+
+            let annotations = AnnotationSet {
+                points: &numbered_points,
+                selected_box: sel_box,
+                arrows: &arrows,
+                freehand_strokes: &freehand_strokes,
+            };
+            let m = prepare_annotated_capture(
+                &raw_path,
+                &annotations,
+                &primary_path,
+                &context_path,
+                cfg.capture.point_crop_width,
+                cfg.capture.point_crop_height,
+            )
+            .map_err(|e| {
+                CaptureError::Failed(format!("Failed to render annotated capture: {e}"))
+            })?;
+
+            let mut summary_parts = Vec::new();
+            if !numbered_points.is_empty() {
+                summary_parts.push(format!("{} point(s)", numbered_points.len()));
+            }
+            if !arrows.is_empty() {
+                summary_parts.push(format!("{} arrow(s)", arrows.len()));
+            }
+            if !freehand_strokes.is_empty() {
+                summary_parts.push(format!("{} stroke(s)", freehand_strokes.len()));
+            }
+            let body = format!(
+                "Annotated capture ({}) + context ready for Antigravity",
+                summary_parts.join(", ")
+            );
+            let rec = CaptureRecord {
+                id: cap_id,
+                created_at: now,
+                created_iso,
+                mode: "annotated".to_string(),
+                source: source.to_string(),
+                image_path: primary_path.to_string_lossy().to_string(),
+                width: m.crop_width,
+                height: m.crop_height,
+                context_image_path: Some(context_path.to_string_lossy().to_string()),
+                context_width: Some(m.context_width),
+                context_height: Some(m.context_height),
+                point: numbered_points
+                    .first()
+                    .map(|p| PointCoords { x: p.x, y: p.y }),
+                selected_box: Some(BoxRect {
+                    x: m.crop_x,
+                    y: m.crop_y,
+                    width: m.crop_width,
+                    height: m.crop_height,
+                }),
+                points: numbered_points,
+                arrows,
+                freehand_strokes,
+                note: selection.note,
+                auto_attach,
+                auto_attach_consumed: false,
+                queued_at: None,
+                consumed_by_conversation: None,
+                viewed_count: 0,
+            };
+            (rec, body)
+        }
         (SelectionMode::Point, Some((px, py)), _) => {
             let m = prepare_point_capture(
                 &raw_path,
@@ -133,6 +228,9 @@ pub fn run_point_workflow(
                     width: m.crop_width,
                     height: m.crop_height,
                 }),
+                points: Vec::new(),
+                arrows: Vec::new(),
+                freehand_strokes: Vec::new(),
                 note: selection.note,
                 auto_attach,
                 auto_attach_consumed: false,
@@ -168,6 +266,9 @@ pub fn run_point_workflow(
                     width: m.box_width,
                     height: m.box_height,
                 }),
+                points: Vec::new(),
+                arrows: Vec::new(),
+                freehand_strokes: Vec::new(),
                 note: selection.note,
                 auto_attach,
                 auto_attach_consumed: false,
@@ -205,6 +306,9 @@ pub fn run_point_workflow(
                 context_height: None,
                 point: None,
                 selected_box: None,
+                points: Vec::new(),
+                arrows: Vec::new(),
+                freehand_strokes: Vec::new(),
                 note: selection.note,
                 auto_attach,
                 auto_attach_consumed: false,

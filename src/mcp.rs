@@ -11,7 +11,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::config::{config_file_path, normalize_hotkey_str, AppConfig};
-use crate::hotkeys::{list_gnome_hotkeys, sync_hotkeys};
+use crate::hotkeys::{list_desktop_hotkeys, sync_hotkeys};
 use crate::imaging::{encode_image_for_mcp, encode_thumbnail_data_url};
 use crate::portal::CaptureError;
 use crate::store::{
@@ -348,6 +348,15 @@ fn format_record_metadata(rec: &CaptureRecord) -> Value {
     if let Some(b) = &rec.selected_box {
         meta.insert("selected_box".into(), json!(b));
     }
+    if !rec.points.is_empty() {
+        meta.insert("numbered_points".into(), json!(rec.points));
+    }
+    if !rec.arrows.is_empty() {
+        meta.insert("arrows".into(), json!(rec.arrows));
+    }
+    if !rec.freehand_strokes.is_empty() {
+        meta.insert("freehand_strokes".into(), json!(rec.freehand_strokes));
+    }
     if !rec.note.is_empty() {
         meta.insert("user_note".into(), json!(rec.note));
     }
@@ -407,6 +416,15 @@ fn format_app_capture_item(
     }
     if let Some(b) = &rec.selected_box {
         obj.insert("selected_box".into(), json!(b));
+    }
+    if !rec.points.is_empty() {
+        obj.insert("points".into(), json!(rec.points));
+    }
+    if !rec.arrows.is_empty() {
+        obj.insert("arrows".into(), json!(rec.arrows));
+    }
+    if !rec.freehand_strokes.is_empty() {
+        obj.insert("freehand_strokes".into(), json!(rec.freehand_strokes));
     }
     if let Some(t) = thumb {
         obj.insert("thumbnail_data_url".into(), json!(t));
@@ -720,7 +738,7 @@ fn handle_tool_call(name: &str, args: &Value) -> Result<Value, (i32, String)> {
             let path = config_file_path()
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
-            let active_hotkeys = list_gnome_hotkeys().ok();
+            let active_hotkeys = list_desktop_hotkeys().ok();
             let text = serde_json::to_string_pretty(&json!({
                 "config_path": path,
                 "config": cfg,

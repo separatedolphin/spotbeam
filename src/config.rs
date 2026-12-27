@@ -262,6 +262,25 @@ impl HotkeyBinding {
         parts.push(gnome_key(&self.key));
         parts.join("+")
     }
+
+    /// Format as a KDE Plasma `kglobalshortcutsrc` shortcut string (e.g., `Ctrl+Alt+S`, `Meta+Shift+Print`).
+    pub fn to_kde(&self) -> String {
+        let mut parts = Vec::new();
+        if self.ctrl {
+            parts.push("Ctrl".to_string());
+        }
+        if self.alt {
+            parts.push("Alt".to_string());
+        }
+        if self.shift {
+            parts.push("Shift".to_string());
+        }
+        if self.super_key {
+            parts.push("Meta".to_string());
+        }
+        parts.push(kde_key(&self.key));
+        parts.join("+")
+    }
 }
 
 fn display_key(key: &str) -> String {
@@ -277,6 +296,30 @@ fn gnome_key(key: &str) -> String {
         key.to_ascii_lowercase()
     } else {
         key.to_string()
+    }
+}
+
+fn kde_key(key: &str) -> String {
+    if key.len() == 1 {
+        return key.to_ascii_uppercase();
+    }
+    match key {
+        "Escape" => "Esc".to_string(),
+        "BackSpace" => "Backspace".to_string(),
+        "Delete" => "Del".to_string(),
+        "Insert" => "Ins".to_string(),
+        "Page_Up" => "PgUp".to_string(),
+        "Page_Down" => "PgDown".to_string(),
+        "space" => "Space".to_string(),
+        "grave" => "`".to_string(),
+        "minus" => "-".to_string(),
+        "equal" => "=".to_string(),
+        "slash" => "/".to_string(),
+        "backslash" => "\\".to_string(),
+        "semicolon" => ";".to_string(),
+        "comma" => ",".to_string(),
+        "period" => ".".to_string(),
+        other => other.to_string(),
     }
 }
 

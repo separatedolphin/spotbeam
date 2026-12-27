@@ -10,14 +10,18 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 
 use spotbeam::config::{parse_hotkey, AppConfig};
-use spotbeam::hotkeys::{format_gvariant_str_list, parse_gvariant_str_list};
+use spotbeam::hotkeys::{
+    format_gvariant_str_list, kde_desktop_entry_contents, parse_gvariant_str_list,
+    parse_kde_shortcut_entry,
+};
 use spotbeam::imaging::{
-    compute_fit_transform, encode_image_for_mcp, prepare_box_capture, prepare_point_capture,
-    widget_to_image_coords,
+    compute_fit_transform, encode_image_for_mcp, prepare_annotated_capture, prepare_box_capture,
+    prepare_point_capture, widget_to_image_coords, AnnotationSet,
 };
 use spotbeam::store::{
     add_capture, allocate_capture_paths, claim_pending_for_conversation, clear_captures,
-    generate_capture_id, local_iso_now, unix_now_f64, CaptureRecord, PointCoords,
+    generate_capture_id, local_iso_now, unix_now_f64, ArrowAnnotation, CaptureRecord,
+    FreehandStroke, NumberedPoint, PointCoords,
 };
 
 fn spotbeam_bin() -> PathBuf {
@@ -36,17 +40,99 @@ fn hotkey_parser_supports_human_and_gnome_formats() {
     assert_eq!(h1.to_gnome(), "<Control><Alt>s");
     assert_eq!(h1.to_hyprland(), "CTRL ALT, S");
     assert_eq!(h1.to_sway(), "Ctrl+Alt+s");
+    assert_eq!(h1.to_kde(), "Ctrl+Alt+S");
 
     let h2 = parse_hotkey("<Super><Shift>Print").unwrap();
     assert_eq!(h2.to_human(), "Shift+Super+Print");
     assert_eq!(h2.to_gnome(), "<Shift><Super>Print");
+    assert_eq!(h2.to_kde(), "Shift+Meta+Print");
 
     let h3 = parse_hotkey("Primary+Alt+F12").unwrap();
     assert_eq!(h3.to_human(), "Ctrl+Alt+F12");
     assert_eq!(h3.to_gnome(), "<Control><Alt>F12");
+    assert_eq!(h3.to_kde(), "Ctrl+Alt+F12");
+
+    let h4 = parse_hotkey("Meta+PgUp").unwrap();
+    assert_eq!(h4.to_kde(), "Meta+PgUp");
+    assert_eq!(parse_hotkey("Ctrl+Escape").unwrap().to_kde(), "Ctrl+Esc");
+    assert_eq!(parse_hotkey("Alt+Delete").unwrap().to_kde(), "Alt+Del");
 
     assert!(parse_hotkey("").is_err());
     assert!(parse_hotkey("UnknownMod+S").is_err());
+}
+
+#[test]
+fn kde_desktop_entry_and_shortcut_parsing() {
+    let entry = kde_desktop_entry_contents("Spotbeam: Quick Capture", "/usr/bin/spotbeam capture");
+    assert!(entry.contains("[Desktop Entry]"));
+    assert!(entry.contains("Name=Spotbeam: Quick Capture"));
+    assert!(entry.contains("Exec=/usr/bin/spotbeam capture"));
+    assert!(entry.contains("X-KDE-GlobalAccel-CommandShortcut=true"));
+
+    assert_eq!(
+        parse_kde_shortcut_entry("Ctrl+Alt+S,none,Spotbeam: Quick Capture"),
+        "Ctrl+Alt+S"
+    );
+    assert_eq!(
+        parse_kde_shortcut_entry("Meta+Shift+Print,Meta+Shift+Print,Spotbeam"),
+        "Meta+Shift+Print"
+    );
+    assert_eq!(parse_kde_shortcut_entry("none,none,Spotbeam"), "");
+    assert_eq!(parse_kde_shortcut_entry(""), "");
+}
+
+#[test]
+fn annotated_multi_point_arrow_and_freehand_capture() {
+    let td = TempDir::new().unwrap();
+    let raw = td.path().join("raw.png");
+    create_sample_png(&raw, 1200, 800);
+
+    let primary = td.path().join("ann_primary.png");
+    let ctx = td.path().join("ann_ctx.png");
+
+    let points = vec![
+        NumberedPoint {
+            index: 1,
+            x: 200,
+            y: 180,
+        },
+        NumberedPoint {
+            index: 2,
+            x: 420,
+            y: 300,
+        },
+    ];
+    let arrows = vec![ArrowAnnotation {
+        x1: 200,
+        y1: 180,
+        x2: 420,
+        y2: 300,
+    }];
+    let strokes = vec![FreehandStroke {
+        points: vec![
+            PointCoords { x: 250, y: 200 },
+            PointCoords { x: 280, y: 240 },
+            PointCoords { x: 320, y: 230 },
+        ],
+    }];
+
+    let annotations = AnnotationSet {
+        points: &points,
+        selected_box: None,
+        arrows: &arrows,
+        freehand_strokes: &strokes,
+    };
+    let m = prepare_annotated_capture(&raw, &annotations, &primary, &ctx, 400, 300).unwrap();
+    assert_eq!((m.context_width, m.context_height), (1200, 800));
+    assert!(m.crop_width >= 400 && m.crop_height >= 300);
+    assert_eq!(
+        image::image_dimensions(&primary).unwrap(),
+        (m.crop_width, m.crop_height)
+    );
+    assert_eq!(image::image_dimensions(&ctx).unwrap(), (1200, 800));
+    // Verify annotations actually modified pixels relative to the solid background
+    let ctx_img = image::open(&ctx).unwrap().to_rgb8();
+    assert_ne!(ctx_img.get_pixel(200, 180), &Rgb([28, 42, 68]));
 }
 
 #[test]
@@ -154,6 +240,9 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
         context_height: Some(720),
         point: Some(PointCoords { x: 200, y: 150 }),
         selected_box: None,
+        points: Vec::new(),
+        arrows: Vec::new(),
+        freehand_strokes: Vec::new(),
         note: "why is this badge red?".into(),
         auto_attach: true,
         auto_attach_consumed: false,
@@ -456,6 +545,9 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
             context_height: None,
             point: None,
             selected_box: None,
+            points: Vec::new(),
+            arrows: Vec::new(),
+            freehand_strokes: Vec::new(),
             note: "check this layout".into(),
             auto_attach: true,
             auto_attach_consumed: false,
@@ -591,6 +683,9 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
             context_height: None,
             point: None,
             selected_box: None,
+            points: Vec::new(),
+            arrows: Vec::new(),
+            freehand_strokes: Vec::new(),
             note: String::new(),
             auto_attach: true,
             auto_attach_consumed: false,
@@ -620,6 +715,9 @@ fn end_to_end_hook_mcp_and_config_subprocesses() {
             context_height: None,
             point: None,
             selected_box: None,
+            points: Vec::new(),
+            arrows: Vec::new(),
+            freehand_strokes: Vec::new(),
             note: String::new(),
             auto_attach: false,
             auto_attach_consumed: true,

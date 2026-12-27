@@ -20,7 +20,8 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::imaging::{
-    compute_fit_transform, draw_highlight_box, draw_reticle, widget_to_image_coords,
+    compute_fit_transform, draw_arrow, draw_freehand_stroke, draw_highlight_box,
+    draw_numbered_reticle, draw_reticle, widget_to_image_coords,
 };
 
 const TOOLBAR_H: u32 = 56;
@@ -30,6 +31,23 @@ pub enum SelectionMode {
     Full,
     Point,
     Box,
+    Annotated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AnnotationTool {
+    Select,
+    MultiPoint,
+    Arrow,
+    Freehand,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AnnotationKind {
+    Point,
+    Arrow,
+    Freehand,
+    Box,
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +56,9 @@ pub struct OverlaySelection {
     pub mode: SelectionMode,
     pub point: Option<(u32, u32)>,
     pub selected_box: Option<(u32, u32, u32, u32)>,
+    pub points: Vec<(u32, u32)>,
+    pub arrows: Vec<(u32, u32, u32, u32)>,
+    pub freehand_strokes: Vec<Vec<(u32, u32)>>,
     pub note: String,
 }
 
@@ -48,6 +69,9 @@ impl Default for OverlaySelection {
             mode: SelectionMode::Full,
             point: None,
             selected_box: None,
+            points: Vec::new(),
+            arrows: Vec::new(),
+            freehand_strokes: Vec::new(),
             note: String::new(),
         }
     }
@@ -97,11 +121,21 @@ struct OverlayApp {
     drag_curr: (f32, f32),
 
     mode: SelectionMode,
+    tool: AnnotationTool,
     point_img: Option<(u32, u32)>,
     box_img: Option<(u32, u32, u32, u32)>,
+    points_img: Vec<(u32, u32)>,
+    arrows_img: Vec<(u32, u32, u32, u32)>,
+    freehand_strokes: Vec<Vec<(u32, u32)>>,
+    active_stroke: Vec<(u32, u32)>,
+    undo_stack: Vec<AnnotationKind>,
     note: String,
     ctrl_held: bool,
 
+    btn_tool_point: UiButton,
+    btn_tool_arrow: UiButton,
+    btn_tool_draw: UiButton,
+    btn_undo: UiButton,
     btn_reset: UiButton,
     btn_cancel: UiButton,
     btn_attach: UiButton,
@@ -112,6 +146,12 @@ struct OverlayApp {
 impl OverlayApp {
     fn new(src_img: RgbaImage, crop_w: u32, crop_h: u32, quick_commit: bool) -> Self {
         let (img_w, img_h) = src_img.dimensions();
+        let zero = UiButton {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
         Self {
             src_img,
             img_w,
@@ -132,38 +172,57 @@ impl OverlayApp {
             drag_start: (0.0, 0.0),
             drag_curr: (0.0, 0.0),
             mode: SelectionMode::Full,
+            tool: AnnotationTool::Select,
             point_img: None,
             box_img: None,
+            points_img: Vec::new(),
+            arrows_img: Vec::new(),
+            freehand_strokes: Vec::new(),
+            active_stroke: Vec::new(),
+            undo_stack: Vec::new(),
             note: String::new(),
             ctrl_held: false,
-            btn_reset: UiButton {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            btn_cancel: UiButton {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            btn_attach: UiButton {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
+            btn_tool_point: zero,
+            btn_tool_arrow: zero,
+            btn_tool_draw: zero,
+            btn_undo: zero,
+            btn_reset: zero,
+            btn_cancel: zero,
+            btn_attach: zero,
             result: OverlaySelection::default(),
         }
     }
 
+    fn has_multi_annotations(&self) -> bool {
+        self.points_img.len() > 1
+            || !self.arrows_img.is_empty()
+            || !self.freehand_strokes.is_empty()
+    }
+
     fn commit(&mut self, event_loop: &ActiveEventLoop) {
+        let (mode, point, points) = if self.has_multi_annotations() {
+            (
+                SelectionMode::Annotated,
+                self.points_img.first().copied(),
+                self.points_img.clone(),
+            )
+        } else if self.points_img.len() == 1 && self.box_img.is_none() {
+            (
+                SelectionMode::Point,
+                self.points_img.first().copied(),
+                Vec::new(),
+            )
+        } else {
+            (self.mode.clone(), self.point_img, Vec::new())
+        };
         self.result = OverlaySelection {
             cancelled: false,
-            mode: self.mode.clone(),
-            point: self.point_img,
+            mode,
+            point,
             selected_box: self.box_img,
+            points,
+            arrows: self.arrows_img.clone(),
+            freehand_strokes: self.freehand_strokes.clone(),
             note: self.note.trim().to_string(),
         };
         event_loop.exit();
@@ -178,7 +237,43 @@ impl OverlayApp {
         self.mode = SelectionMode::Full;
         self.point_img = None;
         self.box_img = None;
+        self.points_img.clear();
+        self.arrows_img.clear();
+        self.freehand_strokes.clear();
+        self.active_stroke.clear();
+        self.undo_stack.clear();
         self.dragging = false;
+    }
+
+    fn undo_last(&mut self) {
+        if let Some(kind) = self.undo_stack.pop() {
+            match kind {
+                AnnotationKind::Point => {
+                    self.points_img.pop();
+                    self.point_img = self.points_img.last().copied();
+                }
+                AnnotationKind::Arrow => {
+                    self.arrows_img.pop();
+                }
+                AnnotationKind::Freehand => {
+                    self.freehand_strokes.pop();
+                }
+                AnnotationKind::Box => {
+                    self.box_img = None;
+                }
+            }
+            self.mode = if self.has_multi_annotations() {
+                SelectionMode::Annotated
+            } else if self.box_img.is_some() {
+                SelectionMode::Box
+            } else if self.point_img.is_some() {
+                SelectionMode::Point
+            } else {
+                SelectionMode::Full
+            };
+        } else {
+            self.reset_selection();
+        }
     }
 
     fn request_redraw(&self) {
@@ -194,8 +289,10 @@ impl OverlayApp {
 
         let attach_w = 136.0;
         let cancel_w = 96.0;
-        let reset_w = 78.0;
-        let gap = 8.0;
+        let reset_w = 66.0;
+        let undo_w = 60.0;
+        let tool_w = 68.0;
+        let gap = 6.0;
         let right_pad = 14.0;
 
         self.btn_attach = UiButton {
@@ -214,6 +311,30 @@ impl OverlayApp {
             x: (self.btn_cancel.x - gap - reset_w).max(10.0),
             y: by,
             w: reset_w,
+            h: bh,
+        };
+        self.btn_undo = UiButton {
+            x: (self.btn_reset.x - gap - undo_w).max(10.0),
+            y: by,
+            w: undo_w,
+            h: bh,
+        };
+        self.btn_tool_draw = UiButton {
+            x: (self.btn_undo.x - gap - 10.0 - tool_w).max(10.0),
+            y: by,
+            w: tool_w,
+            h: bh,
+        };
+        self.btn_tool_arrow = UiButton {
+            x: (self.btn_tool_draw.x - gap - tool_w).max(10.0),
+            y: by,
+            w: tool_w,
+            h: bh,
+        };
+        self.btn_tool_point = UiButton {
+            x: (self.btn_tool_arrow.x - gap - tool_w).max(10.0),
+            y: by,
+            w: tool_w,
             h: bh,
         };
     }
@@ -290,30 +411,45 @@ impl OverlayApp {
             );
         }
 
-        // Draw active drag preview or committed point/box annotation
-        if self.dragging {
-            let (sx, sy) = self.drag_start;
-            let (cx, cy) = self.drag_curr;
-            if (cx - sx).abs() >= 10.0 || (cy - sy).abs() >= 10.0 {
-                let rx = sx.min(cx);
-                let ry = sy.min(cy);
-                let rw = (cx - sx).abs();
-                let rh = (cy - sy).abs();
-                draw_canvas_scrim(
-                    &mut pixmap,
-                    ox,
-                    oy,
-                    draw_w as f32,
-                    draw_h as f32,
-                    rx,
-                    ry,
-                    rw,
-                    rh,
-                    110,
-                );
-                draw_highlight_box(&mut pixmap, rx, ry, rw, rh, 2.5);
+        // Draw committed multi-point / box / arrow / freehand annotations
+        if self.has_multi_annotations() || (!self.dragging && self.mode == SelectionMode::Annotated)
+        {
+            if let Some((x1, y1, x2, y2)) = self.box_img {
+                let rx = ox + x1.min(x2) as f32 * scale;
+                let ry = oy + y1.min(y2) as f32 * scale;
+                let rw = (x2.abs_diff(x1)) as f32 * scale;
+                let rh = (y2.abs_diff(y1)) as f32 * scale;
+                draw_highlight_box(&mut pixmap, rx, ry, rw, rh, 2.4);
             }
-        } else {
+            for stroke in &self.freehand_strokes {
+                let screen_pts: Vec<(f32, f32)> = stroke
+                    .iter()
+                    .map(|&(px, py)| (ox + px as f32 * scale, oy + py as f32 * scale))
+                    .collect();
+                draw_freehand_stroke(&mut pixmap, &screen_pts, 2.8);
+            }
+            for &(x1, y1, x2, y2) in &self.arrows_img {
+                draw_arrow(
+                    &mut pixmap,
+                    ox + x1 as f32 * scale,
+                    oy + y1 as f32 * scale,
+                    ox + x2 as f32 * scale,
+                    oy + y2 as f32 * scale,
+                    2.8,
+                );
+            }
+            for (idx, &(px, py)) in self.points_img.iter().enumerate() {
+                draw_numbered_reticle(
+                    &mut pixmap,
+                    ox + px as f32 * scale,
+                    oy + py as f32 * scale,
+                    15.0,
+                    8.0,
+                    2.6,
+                    (idx + 1) as u32,
+                );
+            }
+        } else if !self.dragging {
             match self.mode {
                 SelectionMode::Box => {
                     if let Some((x1, y1, x2, y2)) = self.box_img {
@@ -381,7 +517,46 @@ impl OverlayApp {
                         draw_reticle(&mut pixmap, wx, wy, 16.0, 9.0, 2.8);
                     }
                 }
-                SelectionMode::Full => {}
+                SelectionMode::Full | SelectionMode::Annotated => {}
+            }
+        }
+
+        // Draw active drag preview
+        if self.dragging {
+            let (sx, sy) = self.drag_start;
+            let (cx, cy) = self.drag_curr;
+            match self.tool {
+                AnnotationTool::Arrow => {
+                    draw_arrow(&mut pixmap, sx, sy, cx, cy, 2.8);
+                }
+                AnnotationTool::Freehand => {
+                    let screen_pts: Vec<(f32, f32)> = self
+                        .active_stroke
+                        .iter()
+                        .map(|&(px, py)| (ox + px as f32 * scale, oy + py as f32 * scale))
+                        .collect();
+                    draw_freehand_stroke(&mut pixmap, &screen_pts, 2.8);
+                }
+                AnnotationTool::Select if (cx - sx).abs() >= 10.0 || (cy - sy).abs() >= 10.0 => {
+                    let rx = sx.min(cx);
+                    let ry = sy.min(cy);
+                    let rw = (cx - sx).abs();
+                    let rh = (cy - sy).abs();
+                    draw_canvas_scrim(
+                        &mut pixmap,
+                        ox,
+                        oy,
+                        draw_w as f32,
+                        draw_h as f32,
+                        rx,
+                        ry,
+                        rw,
+                        rh,
+                        110,
+                    );
+                    draw_highlight_box(&mut pixmap, rx, ry, rw, rh, 2.5);
+                }
+                _ => {}
             }
         }
 
@@ -424,16 +599,36 @@ impl OverlayApp {
         );
 
         // Status text
-        let status_text = match self.mode {
-            SelectionMode::Point => {
-                let (px, py) = self.point_img.unwrap_or((0, 0));
-                format!("Point ({px}, {py})")
+        let status_text = if self.has_multi_annotations() {
+            let mut parts = Vec::new();
+            if !self.points_img.is_empty() {
+                parts.push(format!("{}pt", self.points_img.len()));
             }
-            SelectionMode::Box => {
-                let (x1, y1, x2, y2) = self.box_img.unwrap_or((0, 0, 0, 0));
-                format!("Area {}x{}", x2.abs_diff(x1), y2.abs_diff(y1))
+            if !self.arrows_img.is_empty() {
+                parts.push(format!("{}arr", self.arrows_img.len()));
             }
-            SelectionMode::Full => "Click to point | Drag for area".to_string(),
+            if !self.freehand_strokes.is_empty() {
+                parts.push(format!("{}draw", self.freehand_strokes.len()));
+            }
+            parts.join(" ")
+        } else {
+            match self.mode {
+                SelectionMode::Point => {
+                    let (px, py) = self.point_img.unwrap_or((0, 0));
+                    format!("Point ({px}, {py})")
+                }
+                SelectionMode::Box => {
+                    let (x1, y1, x2, y2) = self.box_img.unwrap_or((0, 0, 0, 0));
+                    format!("Area {}x{}", x2.abs_diff(x1), y2.abs_diff(y1))
+                }
+                SelectionMode::Annotated => "Annotated".to_string(),
+                SelectionMode::Full => match self.tool {
+                    AnnotationTool::Select => "Click/drag to spotlight".to_string(),
+                    AnnotationTool::MultiPoint => "Click to add #1, #2...".to_string(),
+                    AnnotationTool::Arrow => "Drag to draw arrow".to_string(),
+                    AnnotationTool::Freehand => "Drag to draw freehand".to_string(),
+                },
+            }
         };
         draw_text(
             &mut pixmap,
@@ -446,11 +641,11 @@ impl OverlayApp {
         );
 
         // Note field in middle of toolbar
-        let note_x = (124.0 + status_text.len() as f32 * 9.2 + 18.0)
-            .min(self.btn_reset.x - 160.0)
-            .max(340.0);
-        let note_w = (self.btn_reset.x - 14.0 - note_x).max(0.0);
-        if note_w > 120.0 {
+        let note_x = (124.0 + status_text.len() as f32 * 9.2 + 16.0)
+            .min(self.btn_tool_point.x - 140.0)
+            .max(310.0);
+        let note_w = (self.btn_tool_point.x - 12.0 - note_x).max(0.0);
+        if note_w > 100.0 {
             draw_rounded_rect(
                 &mut pixmap,
                 note_x,
@@ -471,7 +666,7 @@ impl OverlayApp {
             );
             let max_chars = ((note_w - 20.0) / 8.8).floor() as usize;
             if self.note.is_empty() {
-                let placeholder = "Type optional note for Antigravity...";
+                let placeholder = "Optional note...";
                 let clipped: String = placeholder.chars().take(max_chars).collect();
                 draw_text(
                     &mut pixmap,
@@ -506,8 +701,71 @@ impl OverlayApp {
             }
         }
 
-        // Buttons
+        // Annotation tool buttons & action buttons
         let (mx, my) = self.cursor_pos;
+        let tool_buttons = [
+            (self.btn_tool_point, "Point+", AnnotationTool::MultiPoint),
+            (self.btn_tool_arrow, "Arrow", AnnotationTool::Arrow),
+            (self.btn_tool_draw, "Draw", AnnotationTool::Freehand),
+        ];
+        for (btn, label, tool_kind) in tool_buttons {
+            let active = self.tool == tool_kind;
+            let bg = if active {
+                Color::from_rgba8(79, 70, 229, 255)
+            } else if btn.contains(mx, my) {
+                Color::from_rgba8(52, 60, 76, 255)
+            } else {
+                Color::from_rgba8(32, 38, 49, 255)
+            };
+            draw_rounded_rect(&mut pixmap, btn.x, btn.y, btn.w, btn.h, 6.0, bg);
+            let pad_x = ((btn.w - label.len() as f32 * 8.4) / 2.0).max(4.0) as i32;
+            draw_text(
+                &mut pixmap,
+                label,
+                btn.x as i32 + pad_x,
+                btn.y as i32 + 9,
+                if active {
+                    FontWeight::Bold
+                } else {
+                    FontWeight::Regular
+                },
+                RasterHeight::Size16,
+                if active {
+                    [255, 255, 255]
+                } else {
+                    [216, 222, 233]
+                },
+            );
+        }
+
+        let undo_bg = if self.btn_undo.contains(mx, my) {
+            Color::from_rgba8(52, 60, 76, 255)
+        } else {
+            Color::from_rgba8(38, 44, 56, 255)
+        };
+        draw_rounded_rect(
+            &mut pixmap,
+            self.btn_undo.x,
+            self.btn_undo.y,
+            self.btn_undo.w,
+            self.btn_undo.h,
+            6.0,
+            undo_bg,
+        );
+        draw_text(
+            &mut pixmap,
+            "Undo",
+            self.btn_undo.x as i32 + 12,
+            self.btn_undo.y as i32 + 9,
+            FontWeight::Regular,
+            RasterHeight::Size16,
+            if self.undo_stack.is_empty() {
+                [120, 130, 148]
+            } else {
+                [229, 231, 235]
+            },
+        );
+
         let reset_bg = if self.btn_reset.contains(mx, my) {
             Color::from_rgba8(52, 60, 76, 255)
         } else {
@@ -525,7 +783,7 @@ impl OverlayApp {
         draw_text(
             &mut pixmap,
             "Reset",
-            self.btn_reset.x as i32 + 17,
+            self.btn_reset.x as i32 + 11,
             self.btn_reset.y as i32 + 9,
             FontWeight::Regular,
             RasterHeight::Size16,
@@ -643,7 +901,11 @@ impl ApplicationHandler for OverlayApp {
                     if fy <= TOOLBAR_H as f32 {
                         let on_btn = self.btn_attach.contains(fx, fy)
                             || self.btn_cancel.contains(fx, fy)
-                            || self.btn_reset.contains(fx, fy);
+                            || self.btn_reset.contains(fx, fy)
+                            || self.btn_undo.contains(fx, fy)
+                            || self.btn_tool_point.contains(fx, fy)
+                            || self.btn_tool_arrow.contains(fx, fy)
+                            || self.btn_tool_draw.contains(fx, fy);
                         win.set_cursor(if on_btn {
                             CursorIcon::Pointer
                         } else {
@@ -654,7 +916,22 @@ impl ApplicationHandler for OverlayApp {
                     }
                 }
                 if self.dragging {
-                    self.drag_curr = (fx, fy.max(TOOLBAR_H as f32));
+                    let clamped_y = fy.max(TOOLBAR_H as f32);
+                    self.drag_curr = (fx, clamped_y);
+                    if self.tool == AnnotationTool::Freehand {
+                        let pt = widget_to_image_coords(
+                            fx,
+                            clamped_y,
+                            self.img_w,
+                            self.img_h,
+                            self.scale,
+                            self.offset_x,
+                            self.offset_y,
+                        );
+                        if self.active_stroke.last() != Some(&pt) {
+                            self.active_stroke.push(pt);
+                        }
+                    }
                 }
                 self.request_redraw();
             }
@@ -662,7 +939,7 @@ impl ApplicationHandler for OverlayApp {
                 let (mx, my) = self.cursor_pos;
                 match (button, state) {
                     (MouseButton::Right, ElementState::Pressed) => {
-                        self.reset_selection();
+                        self.undo_last();
                         self.request_redraw();
                     }
                     (MouseButton::Left, ElementState::Pressed) => {
@@ -674,11 +951,48 @@ impl ApplicationHandler for OverlayApp {
                             } else if self.btn_reset.contains(mx, my) {
                                 self.reset_selection();
                                 self.request_redraw();
+                            } else if self.btn_undo.contains(mx, my) {
+                                self.undo_last();
+                                self.request_redraw();
+                            } else if self.btn_tool_point.contains(mx, my) {
+                                self.tool = if self.tool == AnnotationTool::MultiPoint {
+                                    AnnotationTool::Select
+                                } else {
+                                    AnnotationTool::MultiPoint
+                                };
+                                self.request_redraw();
+                            } else if self.btn_tool_arrow.contains(mx, my) {
+                                self.tool = if self.tool == AnnotationTool::Arrow {
+                                    AnnotationTool::Select
+                                } else {
+                                    AnnotationTool::Arrow
+                                };
+                                self.request_redraw();
+                            } else if self.btn_tool_draw.contains(mx, my) {
+                                self.tool = if self.tool == AnnotationTool::Freehand {
+                                    AnnotationTool::Select
+                                } else {
+                                    AnnotationTool::Freehand
+                                };
+                                self.request_redraw();
                             }
                         } else {
                             self.dragging = true;
                             self.drag_start = (mx, my);
                             self.drag_curr = (mx, my);
+                            if self.tool == AnnotationTool::Freehand {
+                                let pt = widget_to_image_coords(
+                                    mx,
+                                    my,
+                                    self.img_w,
+                                    self.img_h,
+                                    self.scale,
+                                    self.offset_x,
+                                    self.offset_y,
+                                );
+                                self.active_stroke.clear();
+                                self.active_stroke.push(pt);
+                            }
                             self.request_redraw();
                         }
                     }
@@ -686,50 +1000,118 @@ impl ApplicationHandler for OverlayApp {
                         self.dragging = false;
                         let (sx, sy) = self.drag_start;
                         let (ex, ey) = self.drag_curr;
-                        if (ex - sx).abs() < 10.0 && (ey - sy).abs() < 10.0 {
-                            let (px, py) = widget_to_image_coords(
-                                sx,
-                                sy,
-                                self.img_w,
-                                self.img_h,
-                                self.scale,
-                                self.offset_x,
-                                self.offset_y,
-                            );
-                            self.mode = SelectionMode::Point;
-                            self.point_img = Some((px, py));
-                            self.box_img = None;
-                        } else {
-                            let (x1, y1) = widget_to_image_coords(
-                                sx,
-                                sy,
-                                self.img_w,
-                                self.img_h,
-                                self.scale,
-                                self.offset_x,
-                                self.offset_y,
-                            );
-                            let (x2, y2) = widget_to_image_coords(
-                                ex,
-                                ey,
-                                self.img_w,
-                                self.img_h,
-                                self.scale,
-                                self.offset_x,
-                                self.offset_y,
-                            );
-                            if x2.abs_diff(x1) < 6 || y2.abs_diff(y1) < 6 {
-                                self.mode = SelectionMode::Point;
-                                self.point_img = Some((x1, y1));
-                                self.box_img = None;
-                            } else {
-                                self.mode = SelectionMode::Box;
-                                self.box_img =
-                                    Some((x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2)));
-                                self.point_img = None;
+                        match self.tool {
+                            AnnotationTool::MultiPoint => {
+                                let (px, py) = widget_to_image_coords(
+                                    sx,
+                                    sy,
+                                    self.img_w,
+                                    self.img_h,
+                                    self.scale,
+                                    self.offset_x,
+                                    self.offset_y,
+                                );
+                                self.points_img.push((px, py));
+                                self.point_img = Some((px, py));
+                                self.undo_stack.push(AnnotationKind::Point);
+                                self.mode = if self.has_multi_annotations() {
+                                    SelectionMode::Annotated
+                                } else {
+                                    SelectionMode::Point
+                                };
+                            }
+                            AnnotationTool::Arrow => {
+                                let (x1, y1) = widget_to_image_coords(
+                                    sx,
+                                    sy,
+                                    self.img_w,
+                                    self.img_h,
+                                    self.scale,
+                                    self.offset_x,
+                                    self.offset_y,
+                                );
+                                let (x2, y2) = widget_to_image_coords(
+                                    ex,
+                                    ey,
+                                    self.img_w,
+                                    self.img_h,
+                                    self.scale,
+                                    self.offset_x,
+                                    self.offset_y,
+                                );
+                                if x2.abs_diff(x1) >= 6 || y2.abs_diff(y1) >= 6 {
+                                    self.arrows_img.push((x1, y1, x2, y2));
+                                    self.undo_stack.push(AnnotationKind::Arrow);
+                                    self.mode = SelectionMode::Annotated;
+                                }
+                            }
+                            AnnotationTool::Freehand => {
+                                if !self.active_stroke.is_empty() {
+                                    let stroke = std::mem::take(&mut self.active_stroke);
+                                    self.freehand_strokes.push(stroke);
+                                    self.undo_stack.push(AnnotationKind::Freehand);
+                                    self.mode = SelectionMode::Annotated;
+                                }
+                            }
+                            AnnotationTool::Select => {
+                                if (ex - sx).abs() < 10.0 && (ey - sy).abs() < 10.0 {
+                                    let (px, py) = widget_to_image_coords(
+                                        sx,
+                                        sy,
+                                        self.img_w,
+                                        self.img_h,
+                                        self.scale,
+                                        self.offset_x,
+                                        self.offset_y,
+                                    );
+                                    self.mode = SelectionMode::Point;
+                                    self.point_img = Some((px, py));
+                                    self.box_img = None;
+                                    self.points_img = vec![(px, py)];
+                                    self.arrows_img.clear();
+                                    self.freehand_strokes.clear();
+                                    self.undo_stack = vec![AnnotationKind::Point];
+                                } else {
+                                    let (x1, y1) = widget_to_image_coords(
+                                        sx,
+                                        sy,
+                                        self.img_w,
+                                        self.img_h,
+                                        self.scale,
+                                        self.offset_x,
+                                        self.offset_y,
+                                    );
+                                    let (x2, y2) = widget_to_image_coords(
+                                        ex,
+                                        ey,
+                                        self.img_w,
+                                        self.img_h,
+                                        self.scale,
+                                        self.offset_x,
+                                        self.offset_y,
+                                    );
+                                    if x2.abs_diff(x1) < 6 || y2.abs_diff(y1) < 6 {
+                                        self.mode = SelectionMode::Point;
+                                        self.point_img = Some((x1, y1));
+                                        self.box_img = None;
+                                        self.points_img = vec![(x1, y1)];
+                                        self.arrows_img.clear();
+                                        self.freehand_strokes.clear();
+                                        self.undo_stack = vec![AnnotationKind::Point];
+                                    } else {
+                                        self.mode = SelectionMode::Box;
+                                        self.box_img =
+                                            Some((x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2)));
+                                        self.point_img = None;
+                                        self.points_img.clear();
+                                        self.arrows_img.clear();
+                                        self.freehand_strokes.clear();
+                                        self.undo_stack = vec![AnnotationKind::Box];
+                                    }
+                                }
                             }
                         }
-                        if self.quick_commit {
+                        if self.quick_commit && self.tool == AnnotationTool::Select {
                             self.commit(event_loop);
                         } else {
                             self.request_redraw();
@@ -759,7 +1141,23 @@ impl ApplicationHandler for OverlayApp {
                     self.request_redraw();
                 }
                 Key::Character(ref c) if self.ctrl_held && c.eq_ignore_ascii_case("z") => {
-                    self.reset_selection();
+                    self.undo_last();
+                    self.request_redraw();
+                }
+                Key::Character(ref c) if self.ctrl_held && c == "1" => {
+                    self.tool = AnnotationTool::Select;
+                    self.request_redraw();
+                }
+                Key::Character(ref c) if self.ctrl_held && c == "2" => {
+                    self.tool = AnnotationTool::MultiPoint;
+                    self.request_redraw();
+                }
+                Key::Character(ref c) if self.ctrl_held && c == "3" => {
+                    self.tool = AnnotationTool::Arrow;
+                    self.request_redraw();
+                }
+                Key::Character(ref c) if self.ctrl_held && c == "4" => {
+                    self.tool = AnnotationTool::Freehand;
                     self.request_redraw();
                 }
                 _ => {

@@ -113,10 +113,10 @@ spotbeam clear   [--delete]
 ## Roadmap
 
 - [ ] Native XDG GlobalShortcuts portal backend for Wayland compositors beyond GNOME ([#1](https://github.com/separatedolphin/spotbeam/issues/1))
-- [ ] KDE Plasma shortcut registration ([#2](https://github.com/separatedolphin/spotbeam/issues/2))
+- [x] KDE Plasma shortcut registration ([#2](https://github.com/separatedolphin/spotbeam/issues/2))
 - [ ] macOS and Windows support ([#3](https://github.com/separatedolphin/spotbeam/issues/3))
-- [ ] Multi-point and freehand callout annotations in the overlay ([#4](https://github.com/separatedolphin/spotbeam/issues/4))
-- [ ] Manage recent captures (delete / clear history) from the plugin UI ([#5](https://github.com/separatedolphin/spotbeam/issues/5))
+- [x] Multi-point and freehand callout annotations in the overlay ([#4](https://github.com/separatedolphin/spotbeam/issues/4))
+- [x] Manage recent captures (delete / clear history) from the plugin UI ([#5](https://github.com/separatedolphin/spotbeam/issues/5))
 - [ ] Getting Started guide with Antigravity UI screenshots ([#6](https://github.com/separatedolphin/spotbeam/issues/6))
 
 ## Contributing & License

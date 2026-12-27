@@ -10,7 +10,9 @@ use spotbeam::config::{
     cache_dir, config_file_path, default_antigravity_plugin_dir, normalize_hotkey_str, AppConfig,
 };
 use spotbeam::hook::run_pre_invocation_hook;
-use spotbeam::hotkeys::{list_gnome_hotkeys, sync_hotkeys, uninstall_gnome_hotkeys};
+use spotbeam::hotkeys::{
+    is_kde_desktop, list_desktop_hotkeys, sync_hotkeys, uninstall_desktop_hotkeys,
+};
 use spotbeam::mcp::run_stdio_server;
 use spotbeam::plugin::install_antigravity_plugin;
 use spotbeam::portal::{detect_environment, CaptureError};
@@ -184,13 +186,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Commands::Hotkeys { action } => match action {
             HotkeyAction::Show => {
                 let cfg = AppConfig::load()?;
-                let active = list_gnome_hotkeys().ok();
+                let active = list_desktop_hotkeys().ok();
+                let backend = if is_kde_desktop() { "kde" } else { "gnome" };
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "config_path": config_file_path()?.display().to_string(),
                         "configured": cfg.hotkeys,
-                        "active_gnome_bindings": active,
+                        "desktop_backend": backend,
+                        "active_desktop_bindings": active,
                     }))?
                 );
                 Ok(ExitCode::SUCCESS)
@@ -231,7 +235,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Ok(ExitCode::SUCCESS)
             }
             HotkeyAction::Uninstall => {
-                let removed = uninstall_gnome_hotkeys()?;
+                let removed = uninstall_desktop_hotkeys()?;
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&json!({ "removed_slots": removed }))?
@@ -272,9 +276,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Commands::Status => {
             let cfg = AppConfig::load()?;
-            let active_hotkeys = list_gnome_hotkeys().ok();
+            let active_hotkeys = list_desktop_hotkeys().ok();
             let pending = list_captures(30, true)?.len();
             let total = list_captures(30, false)?.len();
+            let hotkeys_key = if is_kde_desktop() {
+                "active_kde_hotkeys"
+            } else {
+                "active_gnome_hotkeys"
+            };
             println!(
                 "{}",
                 serde_json::to_string_pretty(&json!({
@@ -286,7 +295,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "pending_captures": pending,
                     "total_captures": total,
                     "environment": detect_environment(),
-                    "active_gnome_hotkeys": active_hotkeys,
+                    hotkeys_key: active_hotkeys,
                 }))?
             );
             Ok(ExitCode::SUCCESS)

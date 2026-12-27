@@ -19,6 +19,26 @@ pub struct PointCoords {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NumberedPoint {
+    pub index: u32,
+    pub x: u32,
+    pub y: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ArrowAnnotation {
+    pub x1: u32,
+    pub y1: u32,
+    pub x2: u32,
+    pub y2: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FreehandStroke {
+    pub points: Vec<PointCoords>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BoxRect {
     pub x: u32,
     pub y: u32,
@@ -31,7 +51,7 @@ pub struct CaptureRecord {
     pub id: String,
     pub created_at: f64,
     pub created_iso: String,
-    pub mode: String,   // "interactive" | "screen" | "point" | "area_in_context"
+    pub mode: String, // "interactive" | "screen" | "point" | "area_in_context" | "annotated"
     pub source: String, // "hotkey" | "mcp" | "cli"
     pub image_path: String,
     pub width: u32,
@@ -46,6 +66,12 @@ pub struct CaptureRecord {
     pub point: Option<PointCoords>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_box: Option<BoxRect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<NumberedPoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrows: Vec<ArrowAnnotation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub freehand_strokes: Vec<FreehandStroke>,
     #[serde(default)]
     pub note: String,
     #[serde(default = "default_true")]

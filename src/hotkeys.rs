@@ -1,9 +1,12 @@
-//! Configurable desktop hotkey synchronization (GNOME gsettings + Hyprland/Sway snippets).
+//! Configurable desktop hotkey synchronization (GNOME gsettings, KDE Plasma kwriteconfig6/kglobalaccel, + Hyprland/Sway snippets).
 
 use std::env;
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
+use directories::BaseDirs;
 use serde::Serialize;
 
 use crate::config::{parse_hotkey, AppConfig};
@@ -16,6 +19,9 @@ pub const QUICK_SLOT: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/spotbeam-capture/";
 pub const POINT_SLOT: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/spotbeam-point/";
+
+pub const KDE_QUICK_DESKTOP_ID: &str = "spotbeam-capture.desktop";
+pub const KDE_POINT_DESKTOP_ID: &str = "spotbeam-point.desktop";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct InstalledHotkey {
@@ -83,6 +89,320 @@ pub fn is_gnome_desktop() -> bool {
         .unwrap_or_default()
         .to_ascii_lowercase();
     desktop.contains("gnome") || desktop.contains("ubuntu")
+}
+
+pub fn is_kde_desktop() -> bool {
+    let desktop = env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let session = env::var("DESKTOP_SESSION")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    desktop.contains("kde")
+        || desktop.contains("plasma")
+        || session.contains("plasma")
+        || session.contains("kde")
+}
+
+fn find_kde_tool(candidates: &[&str]) -> Option<&'static str> {
+    for &tool in candidates {
+        if Command::new(tool).arg("--version").output().is_ok() {
+            return Some(match tool {
+                "kwriteconfig6" => "kwriteconfig6",
+                "kwriteconfig5" => "kwriteconfig5",
+                "kreadconfig6" => "kreadconfig6",
+                "kreadconfig5" => "kreadconfig5",
+                "qdbus6" => "qdbus6",
+                "qdbus" => "qdbus",
+                _ => continue,
+            });
+        }
+    }
+    None
+}
+
+fn run_kde_cmd(tool: &str, args: &[&str]) -> Result<String> {
+    let out = Command::new(tool)
+        .args(args)
+        .output()
+        .with_context(|| format!("Failed to execute `{tool} {}`", args.join(" ")))?;
+    if !out.status.success() {
+        bail!(
+            "{tool} {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+pub fn kde_applications_dir() -> Result<PathBuf> {
+    if let Ok(xdg_data) = env::var("XDG_DATA_HOME") {
+        let trimmed = xdg_data.trim();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed).join("applications"));
+        }
+    }
+    let data_dir = BaseDirs::new()
+        .map(|b| b.data_local_dir().to_path_buf())
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .context("Could not determine XDG data directory for KDE desktop entries")?;
+    Ok(data_dir.join("applications"))
+}
+
+pub fn kde_desktop_entry_contents(name: &str, command: &str) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name={name}\n\
+         Exec={command}\n\
+         NoDisplay=true\n\
+         X-KDE-GlobalAccel-CommandShortcut=true\n"
+    )
+}
+
+/// Parse the shortcut portion of a `kglobalshortcutsrc` value (e.g. `Ctrl+Alt+S,none,Spotbeam: Quick Capture`).
+pub fn parse_kde_shortcut_entry(raw: &str) -> String {
+    raw.split(',')
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+        .unwrap_or("")
+        .to_string()
+}
+
+fn parse_desktop_entry_field(contents: &str, key: &str) -> Option<String> {
+    let prefix = format!("{key}=");
+    contents
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix).map(|v| v.trim().to_string()))
+}
+
+fn reload_kglobalaccel() {
+    if let Some(qdbus) = find_kde_tool(&["qdbus6", "qdbus"]) {
+        let _ = Command::new(qdbus)
+            .args([
+                "org.kde.kglobalaccel",
+                "/kglobalaccel",
+                "org.kde.KGlobalAccel.reloadConfig",
+            ])
+            .output();
+        let _ = Command::new(qdbus)
+            .args([
+                "org.kde.kglobalaccel",
+                "/kglobalaccel",
+                "blockGlobalShortcuts",
+                "false",
+            ])
+            .output();
+    }
+}
+
+pub fn list_kde_hotkeys() -> Result<Vec<InstalledHotkey>> {
+    let apps_dir = kde_applications_dir()?;
+    let read_tool = find_kde_tool(&["kreadconfig6", "kreadconfig5"]);
+    let mut out = Vec::new();
+
+    for (desktop_id, default_name) in [
+        (KDE_QUICK_DESKTOP_ID, "Spotbeam: Quick Capture"),
+        (KDE_POINT_DESKTOP_ID, "Spotbeam: Point & Highlight"),
+    ] {
+        let entry_path = apps_dir.join(desktop_id);
+        let entry_contents = fs::read_to_string(&entry_path).ok();
+        let raw_binding = if let Some(reader) = read_tool {
+            run_kde_cmd(
+                reader,
+                &[
+                    "--file",
+                    "kglobalshortcutsrc",
+                    "--group",
+                    "services",
+                    "--group",
+                    desktop_id,
+                    "--key",
+                    "_launch",
+                ],
+            )
+            .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let binding = parse_kde_shortcut_entry(&raw_binding);
+
+        if entry_contents.is_none() && binding.is_empty() {
+            continue;
+        }
+
+        let name = entry_contents
+            .as_deref()
+            .and_then(|c| parse_desktop_entry_field(c, "Name"))
+            .unwrap_or_else(|| default_name.to_string());
+        let command = entry_contents
+            .as_deref()
+            .and_then(|c| parse_desktop_entry_field(c, "Exec"))
+            .unwrap_or_default();
+        let human_binding = if binding.is_empty() {
+            String::new()
+        } else {
+            parse_hotkey(&binding)
+                .map(|b| b.to_human())
+                .unwrap_or_else(|_| binding.clone())
+        };
+
+        out.push(InstalledHotkey {
+            slot: format!("services/{desktop_id}"),
+            name,
+            command,
+            binding,
+            human_binding,
+        });
+    }
+
+    Ok(out)
+}
+
+fn sync_kde_hotkeys(
+    cfg: &AppConfig,
+    bin_path: &str,
+    desktop: String,
+    write_tool: &str,
+) -> Result<HotkeySyncReport> {
+    let quick = parse_hotkey(&cfg.hotkeys.quick_capture)?;
+    let point = parse_hotkey(&cfg.hotkeys.point_capture)?;
+
+    let quick_cmd = format!("{bin_path} capture");
+    let point_cmd = if cfg.hotkeys.point_quick_commit {
+        format!("{bin_path} point --quick")
+    } else {
+        format!("{bin_path} point")
+    };
+
+    let apps_dir = kde_applications_dir()?;
+    fs::create_dir_all(&apps_dir)
+        .with_context(|| format!("Failed to create {}", apps_dir.display()))?;
+
+    let entries = [
+        (
+            KDE_QUICK_DESKTOP_ID,
+            "Spotbeam: Quick Capture",
+            quick_cmd,
+            quick.to_kde(),
+            quick.to_human(),
+        ),
+        (
+            KDE_POINT_DESKTOP_ID,
+            "Spotbeam: Point & Highlight",
+            point_cmd,
+            point.to_kde(),
+            point.to_human(),
+        ),
+    ];
+
+    let mut installed = Vec::new();
+    for (desktop_id, name, command, kde_binding, human_binding) in entries {
+        let entry_path = apps_dir.join(desktop_id);
+        fs::write(&entry_path, kde_desktop_entry_contents(name, &command))
+            .with_context(|| format!("Failed to write {}", entry_path.display()))?;
+
+        let shortcut_value = format!("{kde_binding},none,{name}");
+        run_kde_cmd(
+            write_tool,
+            &[
+                "--file",
+                "kglobalshortcutsrc",
+                "--group",
+                "services",
+                "--group",
+                desktop_id,
+                "--key",
+                "_launch",
+                &shortcut_value,
+            ],
+        )?;
+
+        installed.push(InstalledHotkey {
+            slot: format!("services/{desktop_id}"),
+            name: name.to_string(),
+            command,
+            binding: kde_binding,
+            human_binding,
+        });
+    }
+
+    reload_kglobalaccel();
+
+    let applied_backend = if write_tool == "kwriteconfig6" {
+        "kde-kwriteconfig6"
+    } else {
+        "kde-kwriteconfig5"
+    };
+
+    Ok(HotkeySyncReport {
+        desktop,
+        applied_backend: applied_backend.to_string(),
+        installed,
+        manual_instructions: None,
+    })
+}
+
+/// Remove Spotbeam's custom command shortcuts from KDE Plasma.
+pub fn uninstall_kde_hotkeys() -> Result<Vec<String>> {
+    let mut removed = Vec::new();
+    let apps_dir = kde_applications_dir()?;
+    let write_tool = find_kde_tool(&["kwriteconfig6", "kwriteconfig5"]);
+
+    for desktop_id in [KDE_QUICK_DESKTOP_ID, KDE_POINT_DESKTOP_ID] {
+        let mut touched = false;
+        let entry_path = apps_dir.join(desktop_id);
+        if entry_path.is_file() {
+            fs::remove_file(&entry_path)
+                .with_context(|| format!("Failed to remove {}", entry_path.display()))?;
+            touched = true;
+        }
+        if let Some(writer) = write_tool {
+            let _ = run_kde_cmd(
+                writer,
+                &[
+                    "--file",
+                    "kglobalshortcutsrc",
+                    "--group",
+                    "services",
+                    "--group",
+                    desktop_id,
+                    "--key",
+                    "_launch",
+                    "--delete",
+                ],
+            );
+            touched = true;
+        }
+        if touched {
+            removed.push(format!("services/{desktop_id}"));
+        }
+    }
+
+    if !removed.is_empty() {
+        reload_kglobalaccel();
+    }
+    Ok(removed)
+}
+
+/// List Spotbeam hotkeys registered in the active desktop environment (GNOME or KDE Plasma).
+pub fn list_desktop_hotkeys() -> Result<Vec<InstalledHotkey>> {
+    if is_kde_desktop() {
+        list_kde_hotkeys()
+    } else {
+        list_gnome_hotkeys()
+    }
+}
+
+/// Remove Spotbeam hotkeys from the active desktop environment (GNOME or KDE Plasma).
+pub fn uninstall_desktop_hotkeys() -> Result<Vec<String>> {
+    if is_kde_desktop() {
+        uninstall_kde_hotkeys()
+    } else {
+        uninstall_gnome_hotkeys()
+    }
 }
 
 pub fn list_gnome_hotkeys() -> Result<Vec<InstalledHotkey>> {
@@ -179,14 +499,23 @@ pub fn sync_hotkeys(cfg: &AppConfig, bin_path: &str) -> Result<HotkeySyncReport>
         });
     }
 
-    // Non-GNOME desktop: provide ready-to-paste Hyprland / Sway / generic instructions.
+    if is_kde_desktop() {
+        if let Some(write_tool) = find_kde_tool(&["kwriteconfig6", "kwriteconfig5"]) {
+            return sync_kde_hotkeys(cfg, bin_path, desktop, write_tool);
+        }
+    }
+
+    // Non-GNOME / non-KDE (or missing desktop tool): provide ready-to-paste instructions.
     let instructions = format!(
         "# Hyprland (~/.config/hypr/hyprland.conf):\n\
          bind = {}, exec, {}\n\
          bind = {}, exec, {}\n\n\
          # Sway (~/.config/sway/config):\n\
          bindsym {} exec {}\n\
-         bindsym {} exec {}",
+         bindsym {} exec {}\n\n\
+         # KDE Plasma (System Settings → Keyboard → Shortcuts):\n\
+         # Quick Capture: {} -> {}\n\
+         # Point & Highlight: {} -> {}",
         quick.to_hyprland(),
         quick_cmd,
         point.to_hyprland(),
@@ -194,6 +523,10 @@ pub fn sync_hotkeys(cfg: &AppConfig, bin_path: &str) -> Result<HotkeySyncReport>
         quick.to_sway(),
         quick_cmd,
         point.to_sway(),
+        point_cmd,
+        quick.to_kde(),
+        quick_cmd,
+        point.to_kde(),
         point_cmd,
     );
 
